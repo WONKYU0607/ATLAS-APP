@@ -1596,6 +1596,24 @@ function App() {
     globe.controls().rotateSpeed = 1.0
     globeRef.current = globe
 
+    // ── PC 마우스 클릭 보정 (터치는 손대지 않음) ──
+    // 지구본 라이브러리(three-render-objects)는 마우스를 누른 채 1px만 움직여도 드래그로 판정해 클릭을 버림
+    // → 손이 살짝 떨리면 나라·도시 클릭이 무반응. 누른 뒤 6px 이내 움직임은 라이브러리·회전 컨트롤에 전달하지 않아
+    //   클릭으로 남게 하고, 6px를 넘는 순간부터는 평소대로 회전. 문제 시 이 블록만 지우면 원상복구
+    {
+      const cont = globeContainerRef.current
+      const MOUSE_CLICK_SLOP = 6
+      let mDown = null   // [x, y] — 누른 위치, 허용치를 넘으면 null
+      cont.addEventListener('pointerdown', (ev) => { mDown = (ev.pointerType === 'mouse' && ev.button === 0) ? [ev.clientX, ev.clientY] : null }, true)
+      cont.addEventListener('pointermove', (ev) => {
+        if (!mDown || ev.pointerType !== 'mouse') return
+        if (!(ev.buttons & 1)) { mDown = null; return }
+        if (Math.hypot(ev.clientX - mDown[0], ev.clientY - mDown[1]) <= MOUSE_CLICK_SLOP) ev.stopImmediatePropagation()
+        else mDown = null
+      }, true)
+      cont.addEventListener('pointerup', (ev) => { if (ev.pointerType === 'mouse') mDown = null }, false)
+    }
+
     // ── 마이크로 라벨 탭 (바티칸·모나코·섬나라) ──
     // 라벨이 pointer-events:auto면 라벨 위에서 시작한 드래그가 캔버스에 안 가서 회전이 막힘 → 라벨은 터치 투명으로 두고
     // 여기서 캡처 단계로 '움직임 8px 이하 탭'만 골라 라벨 영역에 맞으면 라벨 탭 처리. 글로브 클릭은 justClickedCityRef로 무시시킴
