@@ -580,8 +580,7 @@ export const COUNTRY_CITIES = {
     { name:"프린스에드워드섬", lat:46.25, lng:-63.13 },
     { name:"런던(캐나다)", lat:42.98, lng:-81.25 },
     { name:"키치너", lat:43.45, lng:-80.49 },
-    { name:"세인트존스", lat:47.56, lng:-52.71 },
-    { name:"옐로나이프", lat:62.45, lng:-114.37 }
+    { name:"세인트존스", lat:47.56, lng:-52.71 }
   ],
   "Cuba": [
     { name:"하바나", lat:23.11, lng:-82.37 },
