@@ -585,7 +585,6 @@ export const COUNTRY_CITIES = {
   "Cuba": [
     { name:"하바나", lat:23.11, lng:-82.37 },
     { name:"트리니다드", lat:21.80, lng:-79.98 },
-    { name:"비냘레스", lat:22.62, lng:-83.71 },
     { name:"시엔푸에고스", lat:22.15, lng:-80.44 }
   ],
   "Argentina": [
