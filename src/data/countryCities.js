@@ -636,7 +636,6 @@ export const COUNTRY_CITIES = {
     { name:"산티아고", lat:-33.45, lng:-70.67 },
     { name:"발파라이소", lat:-33.05, lng:-71.62 },
     { name:"산페드로데아타카마", lat:-22.91, lng:-68.2 },
-    { name:"푸에르토나탈레스", lat:-51.73, lng:-72.51 },
     { name:"이스터섬", lat:-27.11, lng:-109.35 },
     { name:"푼타아레나스", lat:-53.16, lng:-70.91 }
   ],
