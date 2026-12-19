@@ -55,8 +55,31 @@ const guessCountryFromLocale = () => {
   } catch {}
   return 'South Korea'
 }
+import { useVisa, visaText } from './visa'
 import { onAuth, loginEmail, signupEmail, loginGoogle, logout, loadUserData, saveUserData, updateUserProfile, shareCourse, loadSharedCourses, deleteSharedCourse, uploadPhoto, addComment, deleteComment, createJournal, loadJournals, updateJournal, deleteJournal, toggleJournalLike, addJournalComment, deleteJournalComment, uploadJournalPhoto, getCityCache, setCityCache, uploadAttractionsArchive, uploadAttractionPhotos, getAttractionPhotos, getCityAttractionPhotos, deleteAttractionPhoto, setAttractionCoverPhoto, searchCommonsPhotos, uploadPhotosFromUrls, getExcludedAttractions, addExcludedAttraction, getCompletedCities, addCompletedCity, addCompletedCities, removeCompletedCity, getCityDoc } from './firebase'
 
+
+// ── 나라 패널의 비자 칸: 홈 국가(없으면 폰 지역) 여권 기준. 확인된 정보가 없으면 아무것도 안 그린다 ──
+const VisaBox = ({ country, home, lang }) => {
+  const passportName = home || guessCountryFromLocale()
+  const v = useVisa(flagToIso(COUNTRY_INFO[passportName]?.emoji), flagToIso(COUNTRY_INFO[country]?.emoji))
+  if (!v) return null
+  const ko = lang === 'ko'
+  const who = getCountryDisplayName(passportName, ko ? 'ko' : 'en') || passportName
+  const link = { color: '#b5a98e', textDecoration: 'underline' }
+  return (
+    <div data-visa-box style={{ padding: '8px 14px 10px', borderTop: '1px solid rgba(201,168,106,.18)' }}>
+      <div style={{ fontSize: 10, fontWeight: 700, color: '#c9a86a', letterSpacing: ko ? '.5px' : '.3px', marginBottom: 5 }}>{ko ? `비자 · ${who} 여권 기준` : `Visa · ${who} passport`}</div>
+      <div style={{ fontSize: 13, fontWeight: 700, color: '#e8d9b8', lineHeight: 1.4 }}>{visaText(v, lang)}</div>
+      <div style={{ fontSize: 9.5, color: '#9a8f7a', lineHeight: 1.5, marginTop: 4 }}>
+        {ko ? `${v.asOf.slice(0, 4)}년 ${Number(v.asOf.slice(5, 7))}월 자료입니다. 출발 전에 ` : `As of ${v.asOf}. Check the `}
+        {v.official ? <a href={v.official} target="_blank" rel="noreferrer" style={link}>{ko ? '공식 안내' : 'official page'}</a> : (ko ? '공식 안내' : 'official page')}
+        {ko ? '를 확인하세요. 자료: ' : ' before you travel. Data: '}
+        <a href="https://travelrequirements.info/data/" target="_blank" rel="noreferrer" style={link}>TravelRequirements.info</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer" style={link}>CC BY 4.0</a>)
+      </div>
+    </div>
+  )
+}
 
 // ── 에러 바운더리 (흰 화면 방지) ─────────────────────────────────────────
 class ErrorBoundary extends Component {
@@ -3801,6 +3824,9 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                       </div>
                     ))}
                   </div>
+
+                  {/* 자치령(그린란드 등)은 본국과 입국 규칙이 다를 수 있어 비자 칸을 안 보여준다 */}
+                  {!terrEn && <VisaBox country={cName} home={homeCountry} lang={lang} />}
 
                   {(() => {
                     const em = EMERGENCY_CONTACTS[cName]
