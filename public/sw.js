@@ -28,6 +28,9 @@ self.addEventListener('fetch', (e) => {
   // POST 등 non-GET은 무시
   if (e.request.method !== 'GET') return
 
+  // 저장하지 말라고 표시한 요청(데이터 정리 페이지 tools.html의 대량 조회)은 건드리지 않음
+  if (e.request.cache === 'no-store') return
+
   // API 호출 (환율, 위키 등) → 네트워크 우선, 실패 시 캐시
   if (url.hostname.includes('api.') || url.hostname.includes('wikipedia.org') || url.hostname.includes('wikimedia.org') || url.hostname.includes('open.er-api.com')) {
     e.respondWith(

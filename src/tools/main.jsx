@@ -1,0 +1,116 @@
+import React, { useState, useEffect, useRef } from 'react'
+import { createRoot } from 'react-dom/client'
+import { load, save, download } from './store'
+import { runBackup, report } from './backup'
+import { runNames, nameReport } from './names'
+import { runPhotos, photoReport } from './photos'
+
+// ?cities=파리,쾰른 을 붙이면 그 도시만 시험한다(전체 결과와 따로 저장)
+const only = new URLSearchParams(location.search).get('cities')?.split(',').map(s => s.trim()).filter(Boolean) || null
+const K = (k) => (only ? `test:${only.join(',')}:${k}` : k)
+const day = () => new Date().toISOString().slice(0, 10)
+const n = (x) => (x ?? 0).toLocaleString()
+
+const css = `
+*{box-sizing:border-box}body{margin:0;background:#f6f2ec;color:#26211b;font:15px/1.6 system-ui,'Malgun Gothic',sans-serif;word-break:keep-all}
+main{max-width:760px;margin:0 auto;padding:32px 18px 80px}h1{font-size:22px;margin:0 0 4px}.sub{color:#75695a;margin:0 0 24px}
+section{background:#fff;border:1px solid #e4dbcf;border-radius:12px;padding:20px;margin-bottom:16px}h2{font-size:17px;margin:0 0 4px}
+p{margin:0 0 12px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}button{font:inherit;font-weight:600;padding:9px 16px;border-radius:8px;border:1px solid #c8856a;background:#c8856a;color:#fff;cursor:pointer}
+button.alt{background:#fff;color:#8a543c}button:disabled{opacity:.45;cursor:default}button:focus-visible,summary:focus-visible{outline:3px solid #2b6cb0;outline-offset:2px}
+.bar{height:8px;border-radius:4px;background:#ece4d9;overflow:hidden;margin:12px 0 6px}.bar i{display:block;height:100%;background:#c8856a}
+table{border-collapse:collapse;width:100%;margin:12px 0 4px}td{border-top:1px solid #eee5da;padding:6px 4px}td:last-child{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+details{margin-top:6px}summary{cursor:pointer;color:#8a543c}pre{white-space:pre-wrap;word-break:break-word;max-height:260px;overflow:auto;background:#faf7f3;border-radius:8px;padding:10px;font:13px/1.6 inherit;margin:6px 0}.err{color:#b42318}.state{color:#75695a;font-size:14px;margin-top:8px}`
+
+const Rows = ({ rows }) => <table><tbody>{rows.map(([k, v]) => <tr key={k}><td>{k}</td><td>{v}</td></tr>)}</tbody></table>
+const List = ({ title, items }) => items.length ? <details><summary>{title} {n(items.length)}</summary><pre>{items.join('\n')}</pre></details> : null
+const Bar = ({ done, total }) => <div className="bar" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={total}><i style={{ width: `${total ? Math.min(100, done / total * 100) : 0}%` }} /></div>
+
+function App() {
+  const [cities, setCities] = useState(null), [meta, setMeta] = useState(null)
+  const [names, setNames] = useState({}), [photos, setPhotos] = useState({})
+  const [busy, setBusy] = useState(''), [msg, setMsg] = useState(''), [errs, setErrs] = useState([]), [log, setLog] = useState([])
+  const [, tick] = useState(0)
+  const stop = useRef(false), lock = useRef(null)
+
+  useEffect(() => { (async () => {
+    navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => {})
+    setCities(await load(K('clean')) || null); setMeta(await load(K('meta')) || null); setNames(await load(K('names')) || {}); setPhotos(await load(K('photos')) || {})
+  })().catch(e => setMsg('저장된 진행 상황을 못 읽었습니다: ' + e.message)) }, [])
+  useEffect(() => { const f = (e) => { if (busy) e.preventDefault() }; addEventListener('beforeunload', f); return () => removeEventListener('beforeunload', f) }, [busy])
+
+  const work = async (name, fn) => {
+    setBusy(name); setMsg(''); setErrs([]); setLog([]); stop.current = false
+    try { lock.current = await navigator.wakeLock?.request('screen') } catch {}        // 화면 꺼짐 방지
+    try { await fn() } catch (e) { setMsg('멈췄습니다: ' + (e.message || e)) }
+    lock.current?.release?.().catch?.(() => {}); setBusy('')
+  }
+  const backup = () => work('backup', async () => {
+    const r = await runBackup({ only, onStep: setMsg, stop: () => stop.current })
+    if (!r) { setMsg('멈췄습니다. 다시 누르면 처음부터 읽습니다.'); return }
+    const m = { at: r.raw.madeAt, reads: r.raw.reads, oldCitiesSkipped: r.raw.oldCitiesSkipped || '' }
+    await save(K('clean'), r.clean); await save(K('meta'), m)
+    // 한 덩어리 문자열은 너무 커질 수 있어 조각으로 나눠 파일을 만든다
+    const { cityCache, countries, ...rest } = r.raw, parts = ['{"rest":', JSON.stringify(rest)]
+    for (const [k, o] of [['cityCache', cityCache], ['countries', countries]]) { parts.push(`,"${k}":{`); Object.entries(o).forEach(([id, v], i) => parts.push((i ? ',' : '') + JSON.stringify(id) + ':' + JSON.stringify(v))); parts.push('}') }
+    parts.push('}')
+    download(parts, `atlas-backup-${only ? 'test-' : ''}${day()}.json`)
+    setCities(r.clean); setMeta(m); setMsg('백업 파일을 저장했습니다. 이 파일은 지우지 말고 보관하세요.')
+  })
+  // 25개마다 저장 → 탭을 닫아도 이어서 한다
+  const runner = (name, run, key, data, set, args) => () => work(name, async () => {
+    const done = { ...data }; let c = 0, fails = 0
+    await run({ cities, done, ...args, stop: () => stop.current, onItem: (...x) => {
+      const err = x[x.length - 1] instanceof Error ? x[x.length - 1] : null
+      if (err) { fails++; setErrs(e => [...e.slice(-49), `${x.map(v => v?.name || v?.city).filter(Boolean).join(' · ')}: ${err.message}`]) }
+      if (name === 'names' && !err) setLog(l => [`${x[1].city} · ${x[0].name} → ${x[2].ko || '(없음)'}${x[2].level === 'check' ? ' (확인 필요)' : ''}`, ...l.slice(0, 199)])
+      if (++c % 25 === 0) { save(K(key), { ...done }); set({ ...done }) } else if (c % 5 === 0) tick(v => v + 1)
+    } })
+    await save(K(key), done); set(done)
+    setMsg(stop.current ? '멈췄습니다. 다시 누르면 이어서 합니다.' : fails ? `${fails}건은 연결 문제로 못 했습니다. 다시 누르면 그것만 합니다.` : '끝났습니다.')
+  })
+  const result = () => download([JSON.stringify({ madeAt: new Date().toISOString(), backupAt: meta?.at, report: rep, nameReport: nr, photoReport: pr, cities, names, photos })], `atlas-result-${only ? 'test-' : ''}${day()}.json`)
+
+  const rep = cities && report(cities), nr = cities && nameReport(cities, names), pr = cities && photoReport(cities, photos)
+  const nDone = nr ? nr.sure + nr.check + nr.itemOnly + nr.none : 0, pAll = pr ? pr.total - pr.already : 0, pDone = pr ? pr.found + pr.notFound : 0
+  const Stop = <button className="alt" onClick={() => { stop.current = true; setMsg('지금 하던 것까지만 하고 멈춥니다.') }}>멈추기</button>
+  const State = ({ id }) => busy === id || (!busy && msg) ? <div className="state" role="status">{busy === id || !busy ? msg : ''}</div> : null
+
+  return <main>
+    <style>{css}</style>
+    <h1>ATLAS 데이터 정리</h1>
+    <p className="sub">저장된 데이터를 읽기만 하고, 결과는 파일로 받습니다. 앱 데이터는 바뀌지 않습니다.{only ? ` 시험 중: ${only.join(', ')}` : ''}</p>
+
+    <section><h2>1. 전체 백업과 검사</h2>
+      <p>Firebase에 있는 도시, 관광지, 사진 기록을 모두 읽어 백업 파일로 저장하고, 빠진 곳을 찾습니다.</p>
+      <div className="row">{busy === 'backup' ? Stop : <button disabled={!!busy} onClick={backup}>{cities ? '다시 백업하기' : '백업 시작'}</button>}</div>
+      {busy === 'backup' && <State id="backup" />}
+      {rep && <><Rows rows={[['도시 (이름만 남긴 수도 제외)', n(rep.cities)], ['이름만 남긴 수도', n(rep.nameOnly)], ['목록이 빈 도시', n(rep.empty.length)], ['관광지', n(rep.attractions)], ['사진이 없는 관광지', n(rep.noPhoto.length)], ['사진', n(rep.photos)], ['출처가 적힌 사진', n(rep.licensed)], ['출처가 없는 사진', n(rep.unlicensed)], ['목록에는 없는데 기록에 남은 관광지', n(rep.leftover)], ['좌표가 없는 관광지', n(rep.noCoord)], ['소개글이 없는 도시', n(rep.noDesc.length)], ['관광지 이름의 글자', Object.entries(rep.scripts).map(([k, v]) => `${k} ${n(v)}`).join(', ') || '없음'], ['Firestore 읽기', `${n(meta?.reads)}회`]]} />
+        <List title="목록이 빈 도시" items={rep.empty} /><List title="사진이 없는 관광지" items={rep.noPhoto} /><List title="소개글이 없는 도시" items={rep.noDesc} /><List title="한국어가 아닌 언어로 모은 도시" items={rep.otherLang} /></>}
+    </section>
+
+    <section><h2>2. 한국어 이름 찾기</h2>
+      <p>번역하지 않고, 좌표와 이름이 둘 다 맞는 위키데이터 항목에서 한국에서 쓰는 이름을 가져옵니다.</p>
+      <div className="row">{busy === 'names' ? Stop : <button disabled={!!busy || !cities || (nr && nDone >= nr.total)} onClick={runner('names', runNames, 'names', names, setNames, {})}>{nr && nDone && nDone >= nr.total ? '다 찾았습니다' : nDone ? '이어서 찾기' : '이름 찾기 시작'}</button>}</div>
+      {nr && (nDone > 0 || busy === 'names') && <><Bar done={nDone} total={nr.total} /><div className="state">{n(nDone)} / {n(nr.total)}</div>
+        <Rows rows={[['한국어 이름 확실', n(nr.sure)], ['찾았지만 확인 필요', n(nr.check)], ['같은 곳은 찾았지만 한국어 이름 없음', n(nr.itemOnly)], ['못 찾음', n(nr.none)]]} /></>}
+      {log.length > 0 && <details open={!!only}><summary>방금 찾은 이름</summary><pre>{log.join('\n')}</pre></details>}
+      {busy === 'names' && <State id="names" />}
+    </section>
+
+    <section><h2>3. 사진 출처 찾기</h2>
+      <p>출처가 없는 사진을 위키미디어 사진과 직접 대조합니다. 같은 사진일 때만 작가와 라이선스를 기록합니다. 2번을 먼저 끝내면 더 많이 찾습니다.</p>
+      <div className="row">{busy === 'photos' ? Stop : <button disabled={!!busy || !cities || (pr && pDone >= pAll)} onClick={runner('photos', runPhotos, 'photos', photos, setPhotos, { names })}>{pr && pDone && pDone >= pAll ? '다 찾았습니다' : pDone ? '이어서 찾기' : '출처 찾기 시작'}</button>}</div>
+      {pr && (pDone > 0 || busy === 'photos') && <><Bar done={pDone} total={pAll} /><div className="state">{n(pDone)} / {n(pAll)}</div>
+        <Rows rows={[['위키미디어 사진으로 확인', n(pr.found)], ['못 찾음 (표시하지 않음)', n(pr.notFound)], ['원래 출처가 있던 사진', n(pr.already)]]} /></>}
+      {busy === 'photos' && <State id="photos" />}
+    </section>
+
+    <section><h2>결과 파일</h2>
+      <p>중간에 저장해도 됩니다. 이 파일을 Claude 대화에 올리면 됩니다.</p>
+      <div className="row"><button disabled={!cities} onClick={result}>결과 파일 저장</button></div>
+      {!busy && <State id="" />}
+      {errs.length > 0 && <details><summary className="err">연결 문제 {errs.length}</summary><pre>{errs.join('\n')}</pre></details>}
+    </section>
+  </main>
+}
+createRoot(document.getElementById('root')).render(<App />)
