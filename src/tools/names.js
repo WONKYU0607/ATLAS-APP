@@ -17,13 +17,13 @@ export const LOCAL = {
 const STOP = new Set('of the de di del della delle dei la le il los las el and e a o du des da dos do van der den das die am im in at on y l d s st saint san santa sankt sv'.split(' '))
 // 건물 종류를 뜻하는 흔한 말: 이것만 같아서는 같은 곳으로 보지 않는다
 const GENERIC = new Set(('church temple cathedral basilica chapel monastery abbey convent mosque masjid synagogue shrine museum museo musee museu gallery castle palace palacio palazzo palais fort fortress tower bridge gate square plaza piazza place park parque garden gardens beach playa market mercado '
-  + 'street avenue road house hall statue monument memorial fountain ruins site archaeological orthodox catholic national city town old new great grand central centre center view viewpoint observation deck building lake river mount mountain hill island bay cave waterfall falls zoo aquarium theatre theater opera library university station port harbor harbour historic historical art arts history natural nature royal world heritage complex area village district quarter wat pagoda stupa iglesia catedral igreja eglise kirche dom schloss burg').split(' '))
+  + 'street avenue road house hall statue monument memorial fountain ruins site archaeological orthodox catholic national city town old new great grand central centre center view viewpoint observation deck building lake river mount mountain hill island bay cave waterfall falls zoo aquarium theatre theater opera library university station port harbor harbour historic historical art arts history natural nature royal world heritage complex area village district quarter zone botanical memorial gate wat pagoda stupa iglesia catedral igreja eglise kirche dom schloss burg').split(' '))
 // 나라마다 다른 같은 뜻의 말 맞추기
 const SAME = Object.fromEntries(Object.entries({
   museum: 'museo musee museu muzeum muzeul muzej', church: 'iglesia igreja eglise kirche chiesa crkva kerk', cathedral: 'catedral cathedrale dom duomo cattedrale katedrala', basilica: 'basilique basilika',
   palace: 'palacio palazzo palais palace pałac palast', castle: 'castillo castello chateau castelo schloss burg zamek hrad kastell', square: 'plaza piazza place platz praca piata trg namesti plein', park: 'parc parque parco',
   beach: 'playa praia plage spiaggia strand', market: 'mercado mercato marche markt pazari', tower: 'torre turm tour', bridge: 'puente ponte pont brucke most', garden: 'gardens jardin jardins giardino jardim garten',
-  theater: 'theatre teatro', harbor: 'harbour', center: 'centre centro', mount: 'mt monte', mosque: 'masjid camii mezquita', fort: 'fortress fortaleza forte fuerte', monastery: 'monasterio mosteiro manastir', lake: 'lago lac', falls: 'waterfall waterfalls cascada', street: 'calle rue strasse', national: 'nacional nazionale nationale narodni', old: 'viejo vieja vecchio vieux alt altstadt',
+  theater: 'theatre teatro', harbor: 'harbour', center: 'centre centro', mount: 'mt monte', mosque: 'masjid camii mezquita', fort: 'fortress fortaleza forte fuerte', monastery: 'monasterio mosteiro manastir', lake: 'lago lac', falls: 'waterfall waterfalls cascada', street: 'calle rue strasse', national: 'nacional nazionale nationale narodni', zone: 'zona', site: 'sitio sito', archaeological: 'arqueologica arqueologico archeologico archeologica archaologisch archeologique', temple: 'templo tempio tempel', university: 'universidad universita universite universitat', statue: 'estatua statua', botanical: 'botanic botanico botanica botanischer botanique', old: 'viejo vieja vecchio vieux alt altstadt',
 }).flatMap(([k, v]) => v.split(' ').map(x => [x, k])))
 export const tokens = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   .replace(/ı/g, 'i').replace(/ß/g, 'ss').replace(/ø/g, 'o').replace(/ł/g, 'l').replace(/đ/g, 'd').replace(/æ/g, 'ae').replace(/œ/g, 'oe')
@@ -81,15 +81,15 @@ export const judge = (score, km, wide) => {
   if (score >= 0.6 && km <= (wide ? 5 : 0.5)) return 'check'
   return ''
 }
-const entities = async (ids, langs) => {
+const entities = async (ids, langs, lg) => {
   const out = {}
   for (let i = 0; i < ids.length; i += 50) {
-    const d = await get(`${API}&action=wbgetentities&ids=${ids.slice(i, i + 50).join('|')}&props=labels|aliases|sitelinks&languages=${langs}&sitefilter=kowiki|enwiki|commonswiki`)
+    const d = await get(`${API}&action=wbgetentities&ids=${ids.slice(i, i + 50).join('|')}&props=labels|aliases|sitelinks&languages=${langs}&sitefilter=kowiki|enwiki|commonswiki${lg ? `|${lg}wiki` : ''}`)
     Object.assign(out, d.entities || {})
   }
   return out
 }
-const bestOf = (a, names, ents, pos, cityWords) => {
+const bestOf = (a, names, ents, pos, cityWords, lg) => {
   const wide = isWide(a); let best = null
   for (const [id, e] of Object.entries(ents)) {
     if (!pos[id] || e.missing !== undefined) continue
@@ -101,40 +101,48 @@ const bestOf = (a, names, ents, pos, cityWords) => {
     const ko = koNameOf(e)
     // 순위: 확실 > 점수 > 한국어 이름 있음 > 가까움
     const order = (level === 'sure' ? 10 : 0) + score * 2 + (ko.ko ? 0.3 : 0) - Math.min(km, 1) * 0.2
-    if (!best || order > best.order) best = { order, level, score: +score.toFixed(2), km: +km.toFixed(3), qid: id, en: e.labels?.en?.value || '', lat: pos[id].lat, lng: pos[id].lng, enwiki: e.sitelinks?.enwiki?.title || '', commons: e.sitelinks?.commonswiki?.title || '', ...ko }
+    if (!best || order > best.order) best = { order, level, score: +score.toFixed(2), km: +km.toFixed(3), qid: id, en: e.labels?.en?.value || '', lat: pos[id].lat, lng: pos[id].lng, enwiki: e.sitelinks?.enwiki?.title || '', kowiki: e.sitelinks?.kowiki?.title || '', localwiki: (lg && e.sitelinks?.[`${lg}wiki`]?.title) || '', commons: e.sitelinks?.commonswiki?.title || '', ...ko }
   }
   if (best) delete best.order
   return best
 }
 
-// a: { name, lat, lng, types }, city: { country, en }
-export const findName = async (a, city) => {
-  if (hangul(a.name)) return { level: 'sure', ko: a.name.trim(), from: '원래 한글', qid: '' }
-  const langs = [...new Set(['en', 'ko', LOCAL[city.country]].filter(Boolean))].join('|'), names = variants(a.name), cityWords = new Set(tokens(city.en))
+// a: { name, lat, lng, types }, city: { country, en, city }
+const findItem = async (a, city) => {
+  const lg = LOCAL[city.country] || '', ko = hangul(a.name)
+  const langs = [...new Set(['en', 'ko', lg].filter(Boolean))].join('|'), names = variants(a.name), cityWords = new Set([...tokens(city.en), ...tokens(city.city)])
   let found = null
   // ① 좌표 근처 항목 중에서
   if (a.lat != null) {
-    const d = await get(`${API}&action=query&list=geosearch&gscoord=${a.lat}|${a.lng}&gsradius=1000&gslimit=100`)
+    const d = await get(`${API}&action=query&list=geosearch&gscoord=${a.lat}|${a.lng}&gsradius=1000&gslimit=200`)
     const pos = Object.fromEntries((d.query?.geosearch || []).map(g => [g.title, { lat: g.lat, lng: g.lon }]))
-    if (Object.keys(pos).length) found = bestOf(a, names, await entities(Object.keys(pos), langs), pos, cityWords)
+    if (Object.keys(pos).length) found = bestOf(a, names, await entities(Object.keys(pos), langs, lg), pos, cityWords, lg)
     if (found?.level === 'sure' && found.ko) return found
   }
   // ② 이름으로 검색 → 좌표로 확인 (넓은 곳, 좌표가 어긋난 곳)
   const ids = new Set()
   for (const n of names.slice(0, 2)) {
-    const s = await get(`${API}&action=wbsearchentities&search=${encodeURIComponent(n)}&language=en&type=item&limit=7`)
+    const s = await get(`${API}&action=wbsearchentities&search=${encodeURIComponent(n)}&language=${ko ? 'ko' : 'en'}&type=item&limit=7`)
     ;(s.search || []).forEach(x => ids.add(x.id))
   }
   if (ids.size && a.lat != null) {
     const c = await get(`${API}&action=query&prop=coordinates&colimit=max&titles=${[...ids].join('|')}`), pos = {}
     for (const p of Object.values(c.query?.pages || {})) if (p.coordinates?.[0]) pos[p.title] = { lat: p.coordinates[0].lat, lng: p.coordinates[0].lon }
     if (Object.keys(pos).length) {
-      const b = bestOf(a, names, await entities(Object.keys(pos), langs), pos, cityWords)
+      const b = bestOf(a, names, await entities(Object.keys(pos), langs, lg), pos, cityWords, lg)
       const rank = (x) => (x ? (x.level === 'sure' ? 2 : 0) + (x.ko ? 1 : 0) + x.score / 10 : -1)
       if (rank(b) > rank(found)) found = b
     }
   }
-  return found || { level: '', ko: '', qid: '' }
+  return found
+}
+export const findName = async (a, city) => {
+  const item = await findItem(a, city)
+  if (!hangul(a.name)) return item || { level: '', ko: '', qid: '' }
+  // 이미 한글인 이름: 그대로 쓰되, 긴 공식 이름 속에 흔히 부르는 이름이 들어 있으면 그쪽을 쓴다 (대한불교조계종 … 불국사 → 불국사)
+  const own = a.name.trim(), squeeze = (s) => s.replace(/\s+/g, '')
+  const wiki = item?.level === 'sure' ? item.ko : '', shorter = wiki && wiki !== own && squeeze(own).includes(squeeze(wiki)) && squeeze(wiki).length >= 3 && own.length - wiki.length >= 5
+  return { ...(item?.level === 'sure' ? item : { qid: '' }), level: 'sure', ko: shorter ? wiki : own, from: shorter ? item.from : '원래 한글', other: [...new Set([own, wiki, ...(item?.other || [])])].filter(x => x && x !== (shorter ? wiki : own)).slice(0, 4) }
 }
 
 export const runNames = async ({ cities, done, onItem, stop }) => {
