@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
 import { load, save, download } from './store'
 import { runBackup, report } from './backup'
-import { runNames, nameReport, redoList, translateList } from './names'
+import { runNames, nameReport, redoList, translateList, engCheckList } from './names'
 import { runPhotos, photoReport } from './photos'
 
 // ?cities=파리,쾰른 을 붙이면 그 도시만 시험한다(전체 결과와 따로 저장)
@@ -29,6 +29,8 @@ const NamesText = ({ cities, names }) => {
 }
 const TrText = ({ list }) => <details><summary>번역할 이름 {list.rows.length.toLocaleString()} · 목록 {list.sig}</summary>
   <pre data-tr-text>{list.rows.map((r, i) => [i + 1, r.eng, r.local, r.cand ? '후보:' + r.cand : '', r.city].join('\t')).join('\n')}</pre></details>
+const EngText = ({ list }) => <details><summary>영어 이름 확인할 곳 {list.rows.length.toLocaleString()} · 목록 {list.sig}</summary>
+  <pre data-eng-text>{list.rows.map(r => [r.i, r.name, r.city, r.country, r.at, r.cand ? '후보:' + r.cand : ''].join('\t')).join('\n')}</pre></details>
 const List = ({ title, items }) => items.length ? <details><summary>{title} {n(items.length)}</summary><pre>{items.join('\n')}</pre></details> : null
 const Bar = ({ done, total }) => <div className="bar" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={total}><i style={{ width: `${total ? Math.min(100, done / total * 100) : 0}%` }} /></div>
 
@@ -111,7 +113,7 @@ function App() {
       {!busy && redo.length > 0 && <div className="row" style={{ marginTop: 10 }}><button className="alt" onClick={runRedo}>보완해서 다시 찾기 ({n(redo.length)}곳)</button></div>}
       {log.length > 0 && <details open={!!only}><summary>방금 찾은 이름</summary><pre>{log.join('\n')}</pre></details>}
       {cities && !busy && nDone > 0 && <NamesText cities={cities} names={names} />}
-      {cities && !busy && nr && nDone >= nr.total && !redo.length && <TrText list={translateList(cities, names)} />}
+      {cities && !busy && nr && nDone >= nr.total && !redo.length && <><TrText list={translateList(cities, names)} /><EngText list={engCheckList(cities, names)} /></>}
       {busy === 'names' && <State id="names" />}
     </section>
 

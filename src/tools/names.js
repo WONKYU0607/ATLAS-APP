@@ -230,6 +230,20 @@ export const translateList = (cities, done) => {
   for (const r of rows) for (const ch of r.id) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0 }
   return { rows, sig: `${rows.length}-${h.toString(16)}` }
 }
+// 4단계: 번역 목록 중 영어 이름을 위키에서 못 얻고 구글 이름을 기준으로 삼은 곳 → 웹에서 실제 영어 표기를 확인할 목록
+// i는 번역 목록 번호 그대로(같은 sig), 검색이 헷갈리지 않게 영어 도시·나라 이름과 좌표를 같이 준다
+export const engCheckList = (cities, done) => {
+  const { rows, sig } = translateList(cities, done), at = new Map()
+  for (const c of cities) for (const a of c.list) if (!at.has(a.id)) at.set(a.id, [a, c])
+  const out = []
+  rows.forEach((r, i) => {
+    const x = done[r.id]
+    if (x.level === 'sure' && (plain(x.enwiki) || x.en)) return
+    const [a, c] = at.get(r.id)
+    out.push({ i: i + 1, name: a.name, city: c.en || stripTag(c.city), country: c.country || '', at: a.lat != null ? `${(+a.lat).toFixed(5)},${(+a.lng).toFixed(5)}` : '', cand: r.cand })
+  })
+  return { rows: out, sig }
+}
 export const nameReport = (cities, done) => {
   const r = { total: 0, sure: 0, check: 0, itemOnly: 0, none: 0 }, seen = new Set()
   for (const c of cities) for (const a of c.list) {
