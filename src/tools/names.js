@@ -114,10 +114,10 @@ const findItem = async (a, city) => {
   let found = null
   // ① 좌표 근처 항목 중에서
   if (a.lat != null) {
-    const d = await get(`${API}&action=query&list=geosearch&gscoord=${a.lat}|${a.lng}&gsradius=1000&gslimit=200`)
+    const d = await get(`${API}&action=query&list=geosearch&gscoord=${a.lat}|${a.lng}&gsradius=1000&gslimit=50`)
     const pos = Object.fromEntries((d.query?.geosearch || []).map(g => [g.title, { lat: g.lat, lng: g.lon }]))
     if (Object.keys(pos).length) found = bestOf(a, names, await entities(Object.keys(pos), langs, lg), pos, cityWords, lg)
-    if (found?.level === 'sure' && found.ko) return found
+    if (found?.level === 'sure') return found          // 같은 곳을 확실히 찾았으면 이름 검색은 건너뜀(속도)
   }
   // ② 이름으로 검색 → 좌표로 확인 (넓은 곳, 좌표가 어긋난 곳)
   const ids = new Set()
@@ -148,7 +148,7 @@ export const findName = async (a, city) => {
 export const runNames = async ({ cities, done, onItem, stop }) => {
   const jobs = [], seen = new Set()
   for (const c of cities) for (const a of c.list) if (!seen.has(a.id) && !done[a.id]) { seen.add(a.id); jobs.push([a, c]) }
-  await pool(jobs, 4, async ([a, c]) => {
+  await pool(jobs, 6, async ([a, c]) => {
     try { done[a.id] = await findName(a, c) } catch (e) { done[a.id] = undefined; onItem(a, c, null, e); return }
     onItem(a, c, done[a.id])
   }, stop)

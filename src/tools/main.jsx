@@ -22,6 +22,11 @@ table{border-collapse:collapse;width:100%;margin:12px 0 4px}td{border-top:1px so
 details{margin-top:6px}summary{cursor:pointer;color:#8a543c}pre{white-space:pre-wrap;word-break:break-word;max-height:260px;overflow:auto;background:#faf7f3;border-radius:8px;padding:10px;font:13px/1.6 inherit;margin:6px 0}.err{color:#b42318}.state{color:#75695a;font-size:14px;margin-top:8px}`
 
 const Rows = ({ rows }) => <table><tbody>{rows.map(([k, v]) => <tr key={k}><td>{k}</td><td>{v}</td></tr>)}</tbody></table>
+const NamesText = ({ cities, names }) => {
+  const seen = new Set(), rows = []
+  for (const c of cities) for (const a of c.list) { if (seen.has(a.id)) continue; seen.add(a.id); const x = names[a.id]; if (!x) continue; rows.push([c.city, a.id, x.level || '-', x.ko || '', x.qid || '', (a.name || '').slice(0, 60)].join('\t')) }
+  return <details><summary>이름 결과 전체 (글) {rows.length.toLocaleString()}</summary><pre data-names-text>{rows.join('\n')}</pre></details>
+}
 const List = ({ title, items }) => items.length ? <details><summary>{title} {n(items.length)}</summary><pre>{items.join('\n')}</pre></details> : null
 const Bar = ({ done, total }) => <div className="bar" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={total}><i style={{ width: `${total ? Math.min(100, done / total * 100) : 0}%` }} /></div>
 
@@ -94,6 +99,7 @@ function App() {
       {nr && (nDone > 0 || busy === 'names') && <><Bar done={nDone} total={nr.total} /><div className="state">{n(nDone)} / {n(nr.total)}</div>
         <Rows rows={[['한국어 이름 확실', n(nr.sure)], ['찾았지만 확인 필요', n(nr.check)], ['같은 곳은 찾았지만 한국어 이름 없음', n(nr.itemOnly)], ['못 찾음', n(nr.none)]]} /></>}
       {log.length > 0 && <details open={!!only}><summary>방금 찾은 이름</summary><pre>{log.join('\n')}</pre></details>}
+      {cities && !busy && nDone > 0 && <NamesText cities={cities} names={names} />}
       {busy === 'names' && <State id="names" />}
     </section>
 
