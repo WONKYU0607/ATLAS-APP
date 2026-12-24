@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
 import { load, save, download } from './store'
 import { runBackup, report } from './backup'
-import { runNames, nameReport } from './names'
+import { runNames, nameReport, redoList, translateList } from './names'
 import { runPhotos, photoReport } from './photos'
 
 // ?cities=파리,쾰른 을 붙이면 그 도시만 시험한다(전체 결과와 따로 저장)
@@ -27,6 +27,8 @@ const NamesText = ({ cities, names }) => {
   for (const c of cities) for (const a of c.list) { if (seen.has(a.id)) continue; seen.add(a.id); const x = names[a.id]; if (!x) continue; rows.push([c.city, a.id, x.level || '-', x.ko || '', x.qid || '', (a.name || '').slice(0, 60)].join('\t')) }
   return <details><summary>이름 결과 전체 (글) {rows.length.toLocaleString()}</summary><pre data-names-text>{rows.join('\n')}</pre></details>
 }
+const TrText = ({ list }) => <details><summary>번역할 이름 {list.rows.length.toLocaleString()} · 목록 {list.sig}</summary>
+  <pre data-tr-text>{list.rows.map((r, i) => [i + 1, r.eng, r.local, r.cand ? '후보:' + r.cand : '', r.city].join('\t')).join('\n')}</pre></details>
 const List = ({ title, items }) => items.length ? <details><summary>{title} {n(items.length)}</summary><pre>{items.join('\n')}</pre></details> : null
 const Bar = ({ done, total }) => <div className="bar" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={total}><i style={{ width: `${total ? Math.min(100, done / total * 100) : 0}%` }} /></div>
 
@@ -73,6 +75,14 @@ function App() {
     await save(K(key), done); set(done)
     setMsg(stop.current ? '멈췄습니다. 다시 누르면 이어서 합니다.' : fails ? `${fails}건은 연결 문제로 못 했습니다. 다시 누르면 그것만 합니다.` : '끝났습니다.')
   })
+  // 보완 전 결과 중 다시 찾을 것만 지우고 다시 찾는다. 보완 전 결과는 names1에 그대로 남긴다
+  const redo = useMemo(() => (cities ? redoList(cities, names) : []), [cities, names])
+  const runRedo = async () => {
+    if (!(await load(K('names1')))) await save(K('names1'), names)
+    const d = { ...names }; redo.forEach(id => { delete d[id] })
+    await save(K('names'), d); setNames(d)
+    runner('names', runNames, 'names', d, setNames, {})()
+  }
   const result = () => download([JSON.stringify({ madeAt: new Date().toISOString(), backupAt: meta?.at, report: rep, nameReport: nr, photoReport: pr, cities, names, photos })], `atlas-result-${only ? 'test-' : ''}${day()}.json`)
 
   const rep = cities && report(cities), nr = cities && nameReport(cities, names), pr = cities && photoReport(cities, photos)
@@ -98,8 +108,10 @@ function App() {
       <div className="row">{busy === 'names' ? Stop : <button disabled={!!busy || !cities || (nr && nDone >= nr.total)} onClick={runner('names', runNames, 'names', names, setNames, {})}>{nr && nDone && nDone >= nr.total ? '다 찾았습니다' : nDone ? '이어서 찾기' : '이름 찾기 시작'}</button>}</div>
       {nr && (nDone > 0 || busy === 'names') && <><Bar done={nDone} total={nr.total} /><div className="state">{n(nDone)} / {n(nr.total)}</div>
         <Rows rows={[['한국어 이름 확실', n(nr.sure)], ['찾았지만 확인 필요', n(nr.check)], ['같은 곳은 찾았지만 한국어 이름 없음', n(nr.itemOnly)], ['못 찾음', n(nr.none)]]} /></>}
+      {!busy && redo.length > 0 && <div className="row" style={{ marginTop: 10 }}><button className="alt" onClick={runRedo}>보완해서 다시 찾기 ({n(redo.length)}곳)</button></div>}
       {log.length > 0 && <details open={!!only}><summary>방금 찾은 이름</summary><pre>{log.join('\n')}</pre></details>}
       {cities && !busy && nDone > 0 && <NamesText cities={cities} names={names} />}
+      {cities && !busy && nr && nDone >= nr.total && !redo.length && <TrText list={translateList(cities, names)} />}
       {busy === 'names' && <State id="names" />}
     </section>
 
