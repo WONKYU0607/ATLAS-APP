@@ -5,7 +5,7 @@ import { runBackup, report } from './backup'
 import { runNames, nameReport, redoList, translateList, engCheckList } from './names'
 import { runPhotos, photoReport } from './photos'
 import { NE_URL, prepCountries, checkData } from './check'
-import { runLocate, locReport } from './locate'
+import { runLocate, locReport, needEnglish } from './locate'
 
 // ?cities=파리,쾰른 을 붙이면 그 도시만 시험한다(전체 결과와 따로 저장)
 const only = new URLSearchParams(location.search).get('cities')?.split(',').map(s => s.trim()).filter(Boolean) || null
@@ -37,6 +37,8 @@ const CheckText = ({ res }) => <details><summary>걸린 곳 전체 (글) {res.ro
   <pre data-check-text>{res.rows.map(r => [r.kind, r.city, r.country, r.name, r.detail, r.at, r.id].join('\t')).join('\n')}</pre></details>
 const LocText = ({ res }) => <details><summary>다시 볼 곳 전체 (글) {res.rows.length.toLocaleString()}</summary>
   <pre data-loc-text>{res.rows.map(r => [r.s === 'far' ? '다른 곳' : '못 찾음', r.cities, r.country, r.name, r.en, r.at, r.rev, r.far, r.weak, r.id].join('\t')).join('\n')}</pre></details>
+const NeedEnText = ({ rows }) => <details><summary>영어 이름이 없는 외국 관광지 (글) {rows.length.toLocaleString()}</summary>
+  <pre data-need-en>{rows.map((r, i) => [i + 1, r.name, r.city, r.country, r.at].join('\t')).join('\n')}</pre></details>
 const List = ({ title, items }) => items.length ? <details><summary>{title} {n(items.length)}</summary><pre>{items.join('\n')}</pre></details> : null
 const Bar = ({ done, total }) => <div className="bar" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={total}><i style={{ width: `${total ? Math.min(100, done / total * 100) : 0}%` }} /></div>
 
@@ -55,13 +57,17 @@ function App() {
 
   const work = async (name, fn) => {
     setBusy(name); setMsg(''); setErrs([]); setLog([]); stop.current = false
-    try { lock.current = await navigator.wakeLock?.request('screen') } catch {}        // 화면 꺼짐 방지
+    const relock = async () => { try { if (document.visibilityState === 'visible') lock.current = await navigator.wakeLock?.request('screen') } catch {} }
+    await relock()                                                                     // 화면 꺼짐 방지 (탭을 다시 보면 다시 건다)
+    document.addEventListener('visibilitychange', relock)
     try { await fn() } catch (e) { setMsg('멈췄습니다: ' + (e.message || e)) }
+    document.removeEventListener('visibilitychange', relock)
     lock.current?.release?.().catch?.(() => {}); setBusy('')
   }
-  const backup = () => work('backup', async () => {
+  // 각 단계는 따로 눌러도 되고, 전체 검사가 차례로 부르기도 한다
+  const doBackup = async () => {
     const r = await runBackup({ only, onStep: setMsg, stop: () => stop.current })
-    if (!r) { setMsg('멈췄습니다. 다시 누르면 처음부터 읽습니다.'); return }
+    if (!r) { setMsg('멈췄습니다. 다시 누르면 처음부터 읽습니다.'); return null }
     const m = { at: r.raw.madeAt, reads: r.raw.reads, oldCitiesSkipped: r.raw.oldCitiesSkipped || '' }
     await save(K('clean'), r.clean); await save(K('meta'), m)
     // 한 덩어리 문자열은 너무 커질 수 있어 조각으로 나눠 파일을 만든다
@@ -70,11 +76,13 @@ function App() {
     parts.push('}')
     download(parts, `atlas-backup-${only ? 'test-' : ''}${day()}.json`)
     setCities(r.clean); setMeta(m); setMsg('백업 파일을 저장했습니다. 이 파일은 지우지 말고 보관하세요.')
-  })
+    return { clean: r.clean, meta: m }
+  }
+  const backup = () => work('backup', doBackup)
   // 25개마다 저장 → 탭을 닫아도 이어서 한다
-  const runner = (name, run, key, data, set, args) => () => work(name, async () => {
+  const doRun = async (name, run, key, data, set, args, cs) => {
     const done = { ...data }; let c = 0, fails = 0
-    await run({ cities, done, ...args, stop: () => stop.current, onItem: (...x) => {
+    await run({ cities: cs, done, ...args, stop: () => stop.current, onItem: (...x) => {
       const err = x[x.length - 1] instanceof Error ? x[x.length - 1] : null
       if (err) { fails++; setErrs(e => [...e.slice(-49), `${x.map(v => v?.name || v?.city).filter(Boolean).join(' · ')}: ${err.message}`]) }
       if (name === 'names' && !err) setLog(l => [`${x[1].city} · ${x[0].name} → ${x[2].ko || '(없음)'}${x[2].level === 'check' ? ' (확인 필요)' : ''}`, ...l.slice(0, 199)])
@@ -82,7 +90,9 @@ function App() {
     } })
     await save(K(key), done); set(done)
     setMsg(stop.current ? '멈췄습니다. 다시 누르면 이어서 합니다.' : fails ? `${fails}건은 연결 문제로 못 했습니다. 다시 누르면 그것만 합니다.` : '끝났습니다.')
-  })
+    return done
+  }
+  const runner = (name, run, key, data, set, args) => () => work(name, () => doRun(name, run, key, data, set, args, cities))
   // 보완 전 결과 중 다시 찾을 것만 지우고 다시 찾는다. 보완 전 결과는 names1에 그대로 남긴다
   const redo = useMemo(() => (cities ? redoList(cities, names) : []), [cities, names])
   const runRedo = async () => {
@@ -91,13 +101,37 @@ function App() {
     await save(K('names'), d); setNames(d)
     runner('names', runNames, 'names', d, setNames, {})()
   }
-  const check = () => work('check', async () => {
+  const doCheck = async (cs, m) => {
     setMsg('나라 경계를 받는 중')
     const res = await fetch(NE_URL); if (!res.ok) throw new Error(`나라 경계를 못 받았습니다 (${res.status})`)
-    const r = { ...checkData(cities, prepCountries(await res.json())), at: new Date().toISOString(), backupAt: meta?.at || '' }
+    const r = { ...checkData(cs, prepCountries(await res.json())), at: new Date().toISOString(), backupAt: m?.at || '' }
     await save(K('check'), r); setChk(r); setMsg('끝났습니다.')
+    return r
+  }
+  const check = () => work('check', () => doCheck(cities, meta))
+
+  // 0. 한 번에 전체 검사: 백업(이미 했으면 건너뜀) → 이름 찾기 → 데이터 오류 검사 → 위치 확인 → 검사 결과 파일 저장
+  // 멈추거나 끊겼다가 다시 누르면 끝난 것은 건너뛰고 이어서 한다
+  const [phase, setPhase] = useState('')
+  const checkFile = (m, c, l) => download([JSON.stringify({ madeAt: new Date().toISOString(), backupAt: m?.at || '', counts: { check: c?.count, checked: c?.checked, loc: l && { total: l.total, wiki: l.wiki, osm: l.osm, far: l.far, none: l.none, left: l.left } }, noBorder: c?.noBorder || [], check: c?.rows || [], loc: l?.rows || [] })], `atlas-check-${only ? 'test-' : ''}${day()}.json`)
+  const all = () => work('all', async () => {
+    let cs = cities || await load(K('clean')), m = meta || await load(K('meta'))
+    if (!cs) { setPhase('1/4 백업 (Firebase 읽기)'); const b = await doBackup(); if (!b) return; cs = b.clean; m = b.meta }
+    if (stop.current) return
+    setPhase('2/4 한국어 이름 찾기 (위키데이터)')
+    const nm = await doRun('names', runNames, 'names', await load(K('names')) || {}, setNames, {}, cs)
+    if (stop.current) return
+    setPhase('3/4 데이터 오류 검사')
+    const c = await doCheck(cs, m)
+    setPhase('4/4 위치 확인 (오픈스트리트맵, 1초에 1건)')
+    const lc = await doRun('loc', runLocate, 'loc', await load(K('loc')) || {}, setLoc, { names: nm, onStep: setMsg }, cs)
+    if (stop.current) { setPhase(''); return }
+    const l = locReport(cs, nm, lc)
+    if (l.left) { setMsg(`위치 확인을 못 한 곳이 ${l.left.toLocaleString()}곳 남았습니다. 다시 누르면 그것만 합니다.`); return }
+    checkFile(m, c, l)
+    setPhase('끝'); setMsg('다 끝났습니다. 검사 결과 파일(atlas-check-날짜.json)을 저장했습니다. 이 파일을 Claude 대화에 올려 주세요.')
   })
-  const result = () => download([JSON.stringify({ madeAt: new Date().toISOString(), backupAt: meta?.at, report: rep, nameReport: nr, photoReport: pr, cities, names, photos })], `atlas-result-${only ? 'test-' : ''}${day()}.json`)
+  const result = () => download([JSON.stringify({ madeAt: new Date().toISOString(), backupAt: meta?.at, report: rep, nameReport: nr, photoReport: pr, locReport: lr, cities, names, photos, loc })], `atlas-result-${only ? 'test-' : ''}${day()}.json`)
 
   const lr = useMemo(() => (cities && Object.keys(names).length ? locReport(cities, names, loc) : null), [cities, names, loc])
   const rep = cities && report(cities), nr = cities && nameReport(cities, names), pr = cities && photoReport(cities, photos)
@@ -109,6 +143,13 @@ function App() {
     <style>{css}</style>
     <h1>ATLAS 데이터 정리</h1>
     <p className="sub">저장된 데이터를 읽기만 하고, 결과는 파일로 받습니다. 앱 데이터는 바뀌지 않습니다.{only ? ` 시험 중: ${only.join(', ')}` : ''}</p>
+
+    <section><h2>0. 한 번에 전체 검사</h2>
+      <p>1번 백업(이미 했으면 건너뜀) → 2번 한국어 이름 찾기 → 4번 데이터 오류 검사 → 5번 위치 확인을 차례로 하고, 끝나면 검사 결과 파일을 저장합니다. 몇 시간 걸립니다. 이 탭을 화면에 띄워 둔 채 두세요(최소화하거나 PC가 잠들면 멈춥니다). 멈췄다가 다시 누르면 끝난 것은 건너뛰고 이어서 합니다. 데이터는 바꾸지 않습니다.</p>
+      <div className="row">{busy === 'all' ? Stop : <button disabled={!!busy || !!(lr && !lr.left && chk)} onClick={all}>{lr && !lr.left && chk ? '다 끝났습니다' : cities ? '이어서 전체 검사하기' : '전체 검사 시작'}</button>}
+        {!busy && chk && lr && !lr.left && <button className="alt" onClick={() => checkFile(meta, chk, lr)}>검사 결과 파일 저장</button>}</div>
+      {(busy === 'all' || phase) && <div className="state" role="status">{[phase, msg].filter(Boolean).join(' · ')}</div>}
+    </section>
 
     <section><h2>1. 전체 백업과 검사</h2>
       <p>Firebase에 있는 도시, 관광지, 사진 기록을 모두 읽어 백업 파일로 저장하고, 빠진 곳을 찾습니다.</p>
@@ -154,6 +195,7 @@ function App() {
       {lr && <><Bar done={lr.total - lr.left} total={lr.total} /><div className="state">{n(lr.total - lr.left)} / {n(lr.total)}</div>
         <Rows rows={[['확인할 관광지', n(lr.total)], ['위키데이터로 확인', n(lr.wiki)], ['오픈스트리트맵으로 확인', n(lr.osm)], ['다른 곳에 같은 이름이 있음', n(lr.far)], ['못 찾음', n(lr.none)], ['남은 곳', n(lr.left)]]} />
         {lr.rows.length > 0 && !busy && <LocText res={lr} />}
+        {!busy && <NeedEnText rows={needEnglish(cities, names)} />}
         <p className="state">지명 자료: © OpenStreetMap contributors, 위키데이터</p></>}
     </section>
 
