@@ -4,6 +4,7 @@ import { load, save, download } from './store'
 import { runBackup, report } from './backup'
 import { runNames, nameReport, redoList, translateList, engCheckList } from './names'
 import { runPhotos, photoReport } from './photos'
+import { NE_URL, prepCountries, checkData } from './check'
 
 // ?cities=파리,쾰른 을 붙이면 그 도시만 시험한다(전체 결과와 따로 저장)
 const only = new URLSearchParams(location.search).get('cities')?.split(',').map(s => s.trim()).filter(Boolean) || null
@@ -31,19 +32,21 @@ const TrText = ({ list }) => <details><summary>번역할 이름 {list.rows.lengt
   <pre data-tr-text>{list.rows.map((r, i) => [i + 1, r.eng, r.local, r.cand ? '후보:' + r.cand : '', r.city].join('\t')).join('\n')}</pre></details>
 const EngText = ({ list }) => <details><summary>영어 이름 확인할 곳 {list.rows.length.toLocaleString()} · 목록 {list.sig}</summary>
   <pre data-eng-text>{list.rows.map(r => [r.i, r.name, r.city, r.country, r.at, r.cand ? '후보:' + r.cand : ''].join('\t')).join('\n')}</pre></details>
+const CheckText = ({ res }) => <details><summary>걸린 곳 전체 (글) {res.rows.length.toLocaleString()}</summary>
+  <pre data-check-text>{res.rows.map(r => [r.kind, r.city, r.country, r.name, r.detail, r.at, r.id].join('\t')).join('\n')}</pre></details>
 const List = ({ title, items }) => items.length ? <details><summary>{title} {n(items.length)}</summary><pre>{items.join('\n')}</pre></details> : null
 const Bar = ({ done, total }) => <div className="bar" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={total}><i style={{ width: `${total ? Math.min(100, done / total * 100) : 0}%` }} /></div>
 
 function App() {
   const [cities, setCities] = useState(null), [meta, setMeta] = useState(null)
-  const [names, setNames] = useState({}), [photos, setPhotos] = useState({})
+  const [names, setNames] = useState({}), [photos, setPhotos] = useState({}), [chk, setChk] = useState(null)
   const [busy, setBusy] = useState(''), [msg, setMsg] = useState(''), [errs, setErrs] = useState([]), [log, setLog] = useState([])
   const [, tick] = useState(0)
   const stop = useRef(false), lock = useRef(null)
 
   useEffect(() => { (async () => {
     navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => {})
-    setCities(await load(K('clean')) || null); setMeta(await load(K('meta')) || null); setNames(await load(K('names')) || {}); setPhotos(await load(K('photos')) || {})
+    setCities(await load(K('clean')) || null); setMeta(await load(K('meta')) || null); setNames(await load(K('names')) || {}); setPhotos(await load(K('photos')) || {}); setChk(await load(K('check')) || null)
   })().catch(e => setMsg('저장된 진행 상황을 못 읽었습니다: ' + e.message)) }, [])
   useEffect(() => { const f = (e) => { if (busy) e.preventDefault() }; addEventListener('beforeunload', f); return () => removeEventListener('beforeunload', f) }, [busy])
 
@@ -85,6 +88,12 @@ function App() {
     await save(K('names'), d); setNames(d)
     runner('names', runNames, 'names', d, setNames, {})()
   }
+  const check = () => work('check', async () => {
+    setMsg('나라 경계를 받는 중')
+    const res = await fetch(NE_URL); if (!res.ok) throw new Error(`나라 경계를 못 받았습니다 (${res.status})`)
+    const r = { ...checkData(cities, prepCountries(await res.json())), at: new Date().toISOString(), backupAt: meta?.at || '' }
+    await save(K('check'), r); setChk(r); setMsg('끝났습니다.')
+  })
   const result = () => download([JSON.stringify({ madeAt: new Date().toISOString(), backupAt: meta?.at, report: rep, nameReport: nr, photoReport: pr, cities, names, photos })], `atlas-result-${only ? 'test-' : ''}${day()}.json`)
 
   const rep = cities && report(cities), nr = cities && nameReport(cities, names), pr = cities && photoReport(cities, photos)
@@ -123,6 +132,15 @@ function App() {
       {pr && (pDone > 0 || busy === 'photos') && <><Bar done={pDone} total={pAll} /><div className="state">{n(pDone)} / {n(pAll)}</div>
         <Rows rows={[['위키미디어 사진으로 확인', n(pr.found)], ['못 찾음 (표시하지 않음)', n(pr.notFound)], ['원래 출처가 있던 사진', n(pr.already)]]} /></>}
       {busy === 'photos' && <State id="photos" />}
+    </section>
+
+    <section><h2>4. 데이터 오류 검사</h2>
+      <p>관광지 좌표가 소속 도시에서 너무 멀거나 다른 나라 안에 있는 곳, 같은 장소가 두 번 들어간 곳, 숙소·가게처럼 관광지가 아닐 수 있는 곳을 찾습니다. 1번 백업 데이터로 검사하고, 데이터는 바꾸지 않습니다.</p>
+      <div className="row"><button disabled={!!busy || !cities} onClick={check}>{chk ? '다시 검사하기' : '검사하기'}</button></div>
+      {busy === 'check' && <State id="check" />}
+      {chk && <><Rows rows={[['검사한 관광지', n(chk.checked)], ...Object.entries(chk.count).map(([k, v]) => [k, n(v)])]} />
+        {chk.noBorder.length > 0 && <p className="state">나라 경계 자료에 없는 나라(작은 나라)는 다른 나라 검사를 건너뜀: {chk.noBorder.join(', ')}</p>}
+        <CheckText res={chk} /></>}
     </section>
 
     <section><h2>결과 파일</h2>
