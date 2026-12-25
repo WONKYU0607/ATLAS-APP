@@ -5,6 +5,7 @@ import { runBackup, report } from './backup'
 import { runNames, nameReport, redoList, translateList, engCheckList } from './names'
 import { runPhotos, photoReport } from './photos'
 import { NE_URL, prepCountries, checkData } from './check'
+import { runLocate, locReport } from './locate'
 
 // ?cities=파리,쾰른 을 붙이면 그 도시만 시험한다(전체 결과와 따로 저장)
 const only = new URLSearchParams(location.search).get('cities')?.split(',').map(s => s.trim()).filter(Boolean) || null
@@ -34,19 +35,21 @@ const EngText = ({ list }) => <details><summary>영어 이름 확인할 곳 {lis
   <pre data-eng-text>{list.rows.map(r => [r.i, r.name, r.city, r.country, r.at, r.cand ? '후보:' + r.cand : ''].join('\t')).join('\n')}</pre></details>
 const CheckText = ({ res }) => <details><summary>걸린 곳 전체 (글) {res.rows.length.toLocaleString()}</summary>
   <pre data-check-text>{res.rows.map(r => [r.kind, r.city, r.country, r.name, r.detail, r.at, r.id].join('\t')).join('\n')}</pre></details>
+const LocText = ({ res }) => <details><summary>다시 볼 곳 전체 (글) {res.rows.length.toLocaleString()}</summary>
+  <pre data-loc-text>{res.rows.map(r => [r.s === 'far' ? '다른 곳' : '못 찾음', r.cities, r.country, r.name, r.en, r.at, r.rev, r.far, r.weak, r.id].join('\t')).join('\n')}</pre></details>
 const List = ({ title, items }) => items.length ? <details><summary>{title} {n(items.length)}</summary><pre>{items.join('\n')}</pre></details> : null
 const Bar = ({ done, total }) => <div className="bar" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={total}><i style={{ width: `${total ? Math.min(100, done / total * 100) : 0}%` }} /></div>
 
 function App() {
   const [cities, setCities] = useState(null), [meta, setMeta] = useState(null)
-  const [names, setNames] = useState({}), [photos, setPhotos] = useState({}), [chk, setChk] = useState(null)
+  const [names, setNames] = useState({}), [photos, setPhotos] = useState({}), [chk, setChk] = useState(null), [loc, setLoc] = useState({})
   const [busy, setBusy] = useState(''), [msg, setMsg] = useState(''), [errs, setErrs] = useState([]), [log, setLog] = useState([])
   const [, tick] = useState(0)
   const stop = useRef(false), lock = useRef(null)
 
   useEffect(() => { (async () => {
     navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => {})
-    setCities(await load(K('clean')) || null); setMeta(await load(K('meta')) || null); setNames(await load(K('names')) || {}); setPhotos(await load(K('photos')) || {}); setChk(await load(K('check')) || null)
+    setCities(await load(K('clean')) || null); setMeta(await load(K('meta')) || null); setNames(await load(K('names')) || {}); setPhotos(await load(K('photos')) || {}); setChk(await load(K('check')) || null); setLoc(await load(K('loc')) || {})
   })().catch(e => setMsg('저장된 진행 상황을 못 읽었습니다: ' + e.message)) }, [])
   useEffect(() => { const f = (e) => { if (busy) e.preventDefault() }; addEventListener('beforeunload', f); return () => removeEventListener('beforeunload', f) }, [busy])
 
@@ -96,6 +99,7 @@ function App() {
   })
   const result = () => download([JSON.stringify({ madeAt: new Date().toISOString(), backupAt: meta?.at, report: rep, nameReport: nr, photoReport: pr, cities, names, photos })], `atlas-result-${only ? 'test-' : ''}${day()}.json`)
 
+  const lr = useMemo(() => (cities && Object.keys(names).length ? locReport(cities, names, loc) : null), [cities, names, loc])
   const rep = cities && report(cities), nr = cities && nameReport(cities, names), pr = cities && photoReport(cities, photos)
   const nDone = nr ? nr.sure + nr.check + nr.itemOnly + nr.none : 0, pAll = pr ? pr.total - pr.already : 0, pDone = pr ? pr.found + pr.notFound : 0
   const Stop = <button className="alt" onClick={() => { stop.current = true; setMsg('지금 하던 것까지만 하고 멈춥니다.') }}>멈추기</button>
@@ -141,6 +145,16 @@ function App() {
       {chk && <><Rows rows={[['검사한 관광지', n(chk.checked)], ...Object.entries(chk.count).map(([k, v]) => [k, n(v)])]} />
         {chk.noBorder.length > 0 && <p className="state">나라 경계 자료에 없는 나라(작은 나라)는 다른 나라 검사를 건너뜀: {chk.noBorder.join(', ')}</p>}
         <CheckText res={chk} /></>}
+    </section>
+
+    <section><h2>5. 위치 확인</h2>
+      <p>관광지마다 저장된 좌표가 그곳의 실제 위치가 맞는지 다른 자료와 한 곳씩 대조합니다. 2번에서 위키데이터의 이름과 좌표가 둘 다 맞았던 곳은 확인된 것으로 보고, 나머지는 오픈스트리트맵 지명 검색으로 좌표 근처에 같은 이름이 있는지 봅니다. 근처에 없으면 나라 전체에서 찾아 보고, 저장된 좌표의 주소를 받아 둡니다. 오픈스트리트맵은 1초에 1건만 물을 수 있어 몇 시간 걸립니다. 멈췄다가 이어서 할 수 있고, 데이터는 바꾸지 않습니다.</p>
+      <div className="row">{busy === 'loc' ? Stop : <button disabled={!!busy || !lr || !lr.left} onClick={runner('loc', runLocate, 'loc', loc, setLoc, { names, onStep: setMsg })}>{lr && !lr.left ? '다 확인했습니다' : lr && lr.total - lr.left > lr.wiki ? '이어서 확인하기' : '위치 확인 시작'}</button>}</div>
+      {busy === 'loc' && <State id="loc" />}
+      {lr && <><Bar done={lr.total - lr.left} total={lr.total} /><div className="state">{n(lr.total - lr.left)} / {n(lr.total)}</div>
+        <Rows rows={[['확인할 관광지', n(lr.total)], ['위키데이터로 확인', n(lr.wiki)], ['오픈스트리트맵으로 확인', n(lr.osm)], ['다른 곳에 같은 이름이 있음', n(lr.far)], ['못 찾음', n(lr.none)], ['남은 곳', n(lr.left)]]} />
+        {lr.rows.length > 0 && !busy && <LocText res={lr} />}
+        <p className="state">지명 자료: © OpenStreetMap contributors, 위키데이터</p></>}
     </section>
 
     <section><h2>결과 파일</h2>

@@ -120,7 +120,7 @@ export const koNameOf = (ent, place) => {
 const distKm = (a, b) => { const r = Math.PI / 180, h = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lng - a.lng) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)) }
 
 // 넓은 곳(산·호수·국립공원·해변)은 좌표가 멀리 찍힌다
-const isWide = (a) => /\b(park|lake|mount|mountain|river|island|beach|bay|canyon|valley|desert|glacier|national|forest|reserve|falls|volcano|peninsula|road|trail|wall)\b/i.test(a.name) || (a.types || []).some(t => ['natural_feature', 'park', 'campground'].includes(t))
+export const isWide = (a) => /\b(park|lake|mount|mountain|river|island|beach|bay|canyon|valley|desert|glacier|national|forest|reserve|falls|volcano|peninsula|road|trail|wall)\b/i.test(a.name) || (a.types || []).some(t => ['natural_feature', 'park', 'campground'].includes(t))
 
 // 점수 + 거리 → 확실 / 확인 필요 / 탈락
 export const judge = (score, km, wide) => {
