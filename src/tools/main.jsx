@@ -6,6 +6,8 @@ import { runNames, nameReport, redoList, translateList, engCheckList } from './n
 import { runPhotos, photoReport } from './photos'
 import { NE_URL, prepCountries, checkData } from './check'
 import { runLocate, locReport, needEnglish } from './locate'
+import { REMOVE, planRemove, applyRemove } from './remove'
+import { onAuth, addExcludedAttraction } from '../firebase'
 
 // ?cities=파리,쾰른 을 붙이면 그 도시만 시험한다(전체 결과와 따로 저장)
 const only = new URLSearchParams(location.search).get('cities')?.split(',').map(s => s.trim()).filter(Boolean) || null
@@ -37,6 +39,7 @@ const CheckText = ({ res }) => <details><summary>걸린 곳 전체 (글) {res.ro
   <pre data-check-text>{res.rows.map(r => [r.kind, r.city, r.country, r.name, r.detail, r.at, r.id].join('\t')).join('\n')}</pre></details>
 const LocText = ({ res }) => <details><summary>다시 볼 곳 전체 (글) {res.rows.length.toLocaleString()}</summary>
   <pre data-loc-text>{res.rows.map(r => [r.s === 'far' ? '다른 곳' : '못 찾음', r.cities, r.country, r.name, r.en, r.at, r.rev, r.far, r.weak, r.id].join('\t')).join('\n')}</pre></details>
+const RM_STATE = { todo: '앱 목록에 보임', done: '빠짐', missing: '저장된 목록에 없음' }
 const NeedEnText = ({ rows }) => <details><summary>영어 이름이 없는 외국 관광지 (글) {rows.length.toLocaleString()}</summary>
   <pre data-need-en>{rows.map((r, i) => [i + 1, r.name, r.city, r.country, r.at].join('\t')).join('\n')}</pre></details>
 const List = ({ title, items }) => items.length ? <details><summary>{title} {n(items.length)}</summary><pre>{items.join('\n')}</pre></details> : null
@@ -48,6 +51,8 @@ function App() {
   const [busy, setBusy] = useState(''), [msg, setMsg] = useState(''), [errs, setErrs] = useState([]), [log, setLog] = useState([])
   const [, tick] = useState(0)
   const stop = useRef(false), lock = useRef(null)
+  const [user, setUser] = useState(undefined), [rm, setRm] = useState(null), [rmMsg, setRmMsg] = useState('')
+  useEffect(() => onAuth(u => setUser(u || null)), [])
 
   useEffect(() => { (async () => {
     navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => {})
@@ -136,13 +141,30 @@ function App() {
   const lr = useMemo(() => (cities && Object.keys(names).length ? locReport(cities, names, loc) : null), [cities, names, loc])
   const rep = cities && report(cities), nr = cities && nameReport(cities, names), pr = cities && photoReport(cities, photos)
   const nDone = nr ? nr.sure + nr.check + nr.itemOnly + nr.none : 0, pAll = pr ? pr.total - pr.already : 0, pDone = pr ? pr.found + pr.notFound : 0
+  // 6번: 빼기 전에 지금 데이터로 다시 확인하고, 앱 목록에 보이는 것만 넣은 뒤 다시 읽어 결과를 보여 준다
+  const remove = () => work('remove', async () => {
+    const say = setRmMsg
+    try {
+      say('지금 저장된 목록을 읽는 중')
+      const plan = await planRemove()
+      setRm(plan)
+      const todo = plan.filter(r => r.state === 'todo')
+      if (!todo.length) return say('뺄 곳이 없습니다 (이미 빠졌거나 저장된 목록에 없음).')
+      if (!confirm(`${todo.length}곳을 앱 추천에서 뺍니다. 그 도시 목록에서만 빠집니다.\n\n${todo.map(r => `${r.city} · ${r.name}`).join('\n')}`)) return say('취소했습니다.')
+      say('빼는 중')
+      const { failed, after } = await applyRemove(todo, addExcludedAttraction)
+      setRm(plan.map(r => after.find(a => a.id === r.id && a.city === r.city) || r))
+      const left = after.filter(r => r.state === 'todo').length
+      say(failed.length || left ? `저장하지 못한 곳이 있습니다 (${left}곳). 앱에 로그인돼 있는지 확인하고 다시 누르세요.` : `${todo.length}곳을 뺐고, 다시 읽어 앱 목록에서 빠진 것을 확인했습니다.`)
+    } catch (e) { say('멈췄습니다: ' + (e.message || e)) }
+  })
   const Stop = <button className="alt" onClick={() => { stop.current = true; setMsg('지금 하던 것까지만 하고 멈춥니다.') }}>멈추기</button>
   const State = ({ id }) => busy === id || (!busy && msg) ? <div className="state" role="status">{busy === id || !busy ? msg : ''}</div> : null
 
   return <main>
     <style>{css}</style>
     <h1>ATLAS 데이터 정리</h1>
-    <p className="sub">저장된 데이터를 읽기만 하고, 결과는 파일로 받습니다. 앱 데이터는 바뀌지 않습니다.{only ? ` 시험 중: ${only.join(', ')}` : ''}</p>
+    <p className="sub">저장된 데이터를 읽기만 하고, 결과는 파일로 받습니다. 앱 데이터는 6번에서만 바뀝니다.{only ? ` 시험 중: ${only.join(', ')}` : ''}</p>
 
     <section><h2>0. 한 번에 전체 검사</h2>
       <p>1번 백업(이미 했으면 건너뜀) → 2번 한국어 이름 찾기 → 4번 데이터 오류 검사 → 5번 위치 확인을 차례로 하고, 끝나면 검사 결과 파일을 저장합니다. 몇 시간 걸립니다. 이 탭을 화면에 띄워 둔 채 두세요(최소화하거나 PC가 잠들면 멈춥니다). 멈췄다가 다시 누르면 끝난 것은 건너뛰고 이어서 합니다. 데이터는 바꾸지 않습니다.</p>
@@ -197,6 +219,14 @@ function App() {
         {lr.rows.length > 0 && !busy && <LocText res={lr} />}
         {!busy && <NeedEnText rows={needEnglish(cities, names)} />}
         <p className="state">지명 자료: © OpenStreetMap contributors, 위키데이터</p></>}
+    </section>
+
+    <section><h2>6. 확인된 관광지 빼기</h2>
+      <p>위치 확인에서 좌표가 엉뚱한 곳으로 확인된 6곳과, 같은 곳이 두 번 들어간 5쌍의 한쪽(리뷰가 적은 쪽)을 뺍니다. 앱의 영구 제외 버튼과 똑같이 그 도시 목록에서만 빠지고, 다른 도시 목록과 사진은 그대로입니다. 이 단계만 앱 데이터를 바꾸며, 앱에 로그인한 크롬에서만 됩니다.</p>
+      <table><tbody>{(rm || REMOVE).map(r => <tr key={r.city + r.id}><td>{r.city} · {r.name}<div className="state" style={{ margin: 0 }}>{r.why}</div></td><td>{r.state ? RM_STATE[r.state] : ''}</td></tr>)}</tbody></table>
+      <div className="row"><button disabled={!!busy || !user} onClick={remove}>{`${REMOVE.length}곳 빼기`}</button>
+        <span className="state" style={{ margin: 0 }}>{user === undefined ? '로그인 확인 중' : user ? `로그인: ${user.email || '로그인됨'}` : '로그인 안 됨 — 같은 크롬에서 앱에 로그인한 뒤 이 페이지를 새로 고치세요'}</span></div>
+      {rmMsg && <div className="state" role="status">{rmMsg}</div>}
     </section>
 
     <section><h2>결과 파일</h2>

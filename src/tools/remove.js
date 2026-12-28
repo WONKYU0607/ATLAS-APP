@@ -1,0 +1,46 @@
+// 6단계: 위치 확인으로 확정한 관광지를 앱 추천에서 뺀다 (2026-12-28 사용자 결정)
+// 앱의 영구 제외 버튼과 똑같이 config/excludedAttractions.ids 에 `place_id||도시_언어` 를 넣는다.
+// 그 도시 목록에서만 빠지고, 같은 place_id 가 있는 다른 도시(예: 파리의 뤽상부르 공원)와 사진은 그대로다.
+import { getDoc } from './firestore'
+import { shownList } from './backup'
+
+export const REMOVE = [
+  { city: '세렝게티', id: 'ChIJXbloH5sTlR4Rl-V5PAFBNDw', name: 'Serengeti Estates', why: '좌표가 남아공 하우텡주의 골프 주택단지' },
+  { city: '룩셈부르크시티', id: 'ChIJe2jeNttx5kcRi_mJsGHdkQc', name: 'Jardin du Luxembourg', why: '좌표가 파리 (파리 목록에 같은 곳이 있음)' },
+  { city: '스베티스테판', id: 'ChIJVVVVRWHDUBMRt3xaQN4qCW4', name: 'Cave Church of Saint Stephen', why: '좌표가 북마케도니아, 도시에서 206km' },
+  { city: '트리폴리', id: 'ChIJ1X2yYaH2IRURZLRsawFOcEI', name: 'Tripoli Castle', why: '좌표가 레바논 트리폴리, 2,100km' },
+  { city: '유르말라', id: 'ChIJh6nz0A2m-kYRbVjiLmCJjvs', name: 'Liepaja seaside park', why: '좌표가 리에파야, 177km' },
+  { city: '하얼빈', id: 'ChIJq6raXBaAQ14RfdXnDxVFhCc', name: 'Harbin Ice & Snow World', why: '좌표가 강 건너 다오와이구, Bingxue Big World와 같은 곳' },
+  { city: '라우터브룬넨', id: 'ChIJX0OtFkugj0cRhocu2FtBoRI', name: 'Staubbach Falls', why: 'Staubbachfall과 같은 폭포' },
+  { city: '아테네', id: 'ChIJfTbCMhi9oRQROi2CUm6xemk', name: 'Lycabettus Hill', why: '같은 이름이 하나 더 있음 (리뷰가 많은 쪽을 남김)' },
+  { city: '시기리야', id: 'ChIJMefAImSh_DoRHMwUFvB6j-k', name: 'Sigiriya Lion Rock', why: 'Sigiriya와 같은 곳' },
+  { city: '아테네', id: 'ChIJY4jjQiDxoRQRa-bGrCV1kR0', name: 'Archaeological Site of Sounion', why: 'Temple of Poseidon과 같은 곳' },
+  { city: '아그라', id: 'ChIJHRn4rRh4dDkRoisDbV0bLw0', name: 'Sikandra Fort', why: 'Tomb of Akbar와 같은 곳' },
+]
+
+const LANGS = ['ko', 'en', 'ja', 'zh']
+const has = (cache, id) => [...(cache?.hotspots || []), ...(cache?.manualHotspots || [])].some(p => p.place_id === id)
+
+// 지금 저장된 데이터에서 항목마다 넣을 열쇠와 상태를 구한다 (읽기만)
+// state: 'todo' 앱 목록에 보임 / 'done' 이미 빠짐 / 'missing' 저장된 목록에 없음
+export const planRemove = async (read = getDoc, list = REMOVE) => {
+  const ex = new Set((await read('config/excludedAttractions'))?.data?.ids || [])
+  const caches = {}
+  for (const c of new Set(list.map(r => r.city))) for (const lg of LANGS) {
+    const d = await read(`cityCache/${c}_${lg}`)
+    if (d?.data) caches[`${c}_${lg}`] = d.data
+  }
+  return list.map(r => {
+    const keys = LANGS.map(lg => `${r.city}_${lg}`).filter(ck => has(caches[ck], r.id)).map(ck => `${r.id}||${ck}`)
+    const showing = keys.filter(k => { const ck = k.split('||')[1]; return shownList(caches[ck], ck, ex).some(p => p.place_id === r.id) })
+    return { ...r, keys, add: showing, state: !keys.length ? 'missing' : showing.length ? 'todo' : 'done' }
+  })
+}
+
+// add(key) → true/false : 앱의 addExcludedAttraction 과 같은 쓰기. 끝나면 다시 읽어 실제로 빠졌는지 확인한다
+export const applyRemove = async (rows, add, read = getDoc) => {
+  const failed = []
+  for (const k of rows.flatMap(r => r.add)) if (!(await add(k))) failed.push(k)
+  const after = await planRemove(read, rows.map(({ city, id, name, why }) => ({ city, id, name, why })))
+  return { failed, after }
+}
