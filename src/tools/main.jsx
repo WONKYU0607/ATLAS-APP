@@ -6,8 +6,8 @@ import { runNames, nameReport, redoList, translateList, engCheckList } from './n
 import { runPhotos, photoReport } from './photos'
 import { NE_URL, prepCountries, checkData } from './check'
 import { runLocate, locReport, needEnglish } from './locate'
-import { REMOVE, planRemove, applyRemove } from './remove'
-import { onAuth, addExcludedAttraction } from '../firebase'
+import { REMOVE, planRemove, applyRemove, FIX, planFix, applyFix } from './remove'
+import { io } from './write'
 
 // ?cities=파리,쾰른 을 붙이면 그 도시만 시험한다(전체 결과와 따로 저장)
 const only = new URLSearchParams(location.search).get('cities')?.split(',').map(s => s.trim()).filter(Boolean) || null
@@ -40,6 +40,7 @@ const CheckText = ({ res }) => <details><summary>걸린 곳 전체 (글) {res.ro
 const LocText = ({ res }) => <details><summary>다시 볼 곳 전체 (글) {res.rows.length.toLocaleString()}</summary>
   <pre data-loc-text>{res.rows.map(r => [r.s === 'far' ? '다른 곳' : '못 찾음', r.cities, r.country, r.name, r.en, r.at, r.rev, r.far, r.weak, r.id].join('\t')).join('\n')}</pre></details>
 const RM_STATE = { todo: '앱 목록에 보임', done: '빠짐', missing: '저장된 목록에 없음' }
+const FIX_STATE = { todo: '고치기 전', done: '고침', changed: '확인 뒤 바뀜 (건드리지 않음)', missing: '저장된 목록에 없음' }
 const NeedEnText = ({ rows }) => <details><summary>영어 이름이 없는 외국 관광지 (글) {rows.length.toLocaleString()}</summary>
   <pre data-need-en>{rows.map((r, i) => [i + 1, r.name, r.city, r.country, r.at].join('\t')).join('\n')}</pre></details>
 const List = ({ title, items }) => items.length ? <details><summary>{title} {n(items.length)}</summary><pre>{items.join('\n')}</pre></details> : null
@@ -51,8 +52,8 @@ function App() {
   const [busy, setBusy] = useState(''), [msg, setMsg] = useState(''), [errs, setErrs] = useState([]), [log, setLog] = useState([])
   const [, tick] = useState(0)
   const stop = useRef(false), lock = useRef(null)
-  const [user, setUser] = useState(undefined), [rm, setRm] = useState(null), [rmMsg, setRmMsg] = useState('')
-  useEffect(() => onAuth(u => setUser(u || null)), [])
+  const [user, setUser] = useState(undefined), [rm, setRm] = useState(null), [fx, setFx] = useState(null), [rmMsg, setRmMsg] = useState('')
+  useEffect(() => io.onLogin(u => setUser(u || null)), [])
 
   useEffect(() => { (async () => {
     navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => {})
@@ -141,21 +142,25 @@ function App() {
   const lr = useMemo(() => (cities && Object.keys(names).length ? locReport(cities, names, loc) : null), [cities, names, loc])
   const rep = cities && report(cities), nr = cities && nameReport(cities, names), pr = cities && photoReport(cities, photos)
   const nDone = nr ? nr.sure + nr.check + nr.itemOnly + nr.none : 0, pAll = pr ? pr.total - pr.already : 0, pDone = pr ? pr.found + pr.notFound : 0
-  // 6번: 빼기 전에 지금 데이터로 다시 확인하고, 앱 목록에 보이는 것만 넣은 뒤 다시 읽어 결과를 보여 준다
+  // 6번: 하기 전에 지금 데이터로 다시 확인하고, 할 것만 한 뒤 다시 읽어 결과를 보여 준다
   const remove = () => work('remove', async () => {
     const say = setRmMsg
     try {
       say('지금 저장된 목록을 읽는 중')
-      const plan = await planRemove()
-      setRm(plan)
-      const todo = plan.filter(r => r.state === 'todo')
-      if (!todo.length) return say('뺄 곳이 없습니다 (이미 빠졌거나 저장된 목록에 없음).')
-      if (!confirm(`${todo.length}곳을 앱 추천에서 뺍니다. 그 도시 목록에서만 빠집니다.\n\n${todo.map(r => `${r.city} · ${r.name}`).join('\n')}`)) return say('취소했습니다.')
-      say('빼는 중')
-      const { failed, after } = await applyRemove(todo, addExcludedAttraction)
-      setRm(plan.map(r => after.find(a => a.id === r.id && a.city === r.city) || r))
-      const left = after.filter(r => r.state === 'todo').length
-      say(failed.length || left ? `저장하지 못한 곳이 있습니다 (${left}곳). 앱에 로그인돼 있는지 확인하고 다시 누르세요.` : `${todo.length}곳을 뺐고, 다시 읽어 앱 목록에서 빠진 것을 확인했습니다.`)
+      const plan = await planRemove(), fplan = await planFix()
+      setRm(plan); setFx(fplan)
+      const todo = plan.filter(r => r.state === 'todo'), ftodo = fplan.filter(r => r.state === 'todo')
+      if (!todo.length && !ftodo.length) return say('할 것이 없습니다 (이미 했거나 저장된 목록에 없음).')
+      const lines = [...todo.map(r => `빼기: ${r.city} · ${r.name}`), ...ftodo.map(r => `좌표: ${r.city} · ${r.name}`)]
+      if (!confirm(`앱 데이터를 바꿉니다. 빼는 곳은 그 도시 목록에서만 빠집니다.\n\n${lines.join('\n')}`)) return say('취소했습니다.')
+      say('바꾸는 중')
+      const r1 = await applyRemove(todo, io.exclude), r2 = await applyFix(ftodo, io)
+      setRm(plan.map(r => r1.after.find(a => a.id === r.id && a.city === r.city) || r))
+      setFx(fplan.map(r => r2.after.find(a => a.id === r.id) || r))
+      // 이 브라우저에 남은 앱의 관광지 목록 사본을 지워, 앱에서도 고친 좌표를 다시 받게 한다
+      for (const f of r2.after.filter(f => f.state === 'done')) for (const lg of ['ko', 'en', 'ja', 'zh']) try { localStorage.removeItem(`hotspots_${f.city}_${lg}`) } catch {}
+      const left = r1.after.filter(r => r.state === 'todo').length + r2.after.filter(r => r.state !== 'done').length
+      say(r1.failed.length || r2.failed.length || left ? `하지 못한 곳이 있습니다 (${left}곳). 앱에 로그인돼 있는지 확인하고 다시 누르세요.${r2.failed.length ? ' ' + r2.failed.join(' / ') : ''}` : `${todo.length}곳을 빼고 ${ftodo.length}곳의 좌표를 고쳤습니다. 다시 읽어 확인했습니다.`)
     } catch (e) { say('멈췄습니다: ' + (e.message || e)) }
   })
   const Stop = <button className="alt" onClick={() => { stop.current = true; setMsg('지금 하던 것까지만 하고 멈춥니다.') }}>멈추기</button>
@@ -221,10 +226,13 @@ function App() {
         <p className="state">지명 자료: © OpenStreetMap contributors, 위키데이터</p></>}
     </section>
 
-    <section><h2>6. 확인된 관광지 빼기</h2>
-      <p>위치 확인에서 좌표가 엉뚱한 곳으로 확인된 6곳과, 같은 곳이 두 번 들어간 5쌍의 한쪽(리뷰가 적은 쪽)을 뺍니다. 앱의 영구 제외 버튼과 똑같이 그 도시 목록에서만 빠지고, 다른 도시 목록과 사진은 그대로입니다. 이 단계만 앱 데이터를 바꾸며, 앱에 로그인한 크롬에서만 됩니다.</p>
+    <section><h2>6. 확인된 관광지 빼기·좌표 고치기</h2>
+      <p>위치 확인에서 좌표가 엉뚱한 곳으로 확인된 6곳과, 같은 곳이 두 번 들어간 5쌍의 한쪽(리뷰가 적은 쪽)을 앱의 영구 제외 버튼과 똑같이 그 도시 목록에서만 뺍니다. 다른 도시 목록과 사진은 그대로입니다. 좌표가 관광지 본체가 아닌 곳에 찍힌 3곳은 좌표를 고칩니다. 이 단계만 앱 데이터를 바꾸며, 앱에 로그인한 크롬에서만 됩니다.</p>
+      <h3 style={{ fontSize: 15, margin: '12px 0 0' }}>빼기 {REMOVE.length}곳</h3>
       <table><tbody>{(rm || REMOVE).map(r => <tr key={r.city + r.id}><td>{r.city} · {r.name}<div className="state" style={{ margin: 0 }}>{r.why}</div></td><td>{r.state ? RM_STATE[r.state] : ''}</td></tr>)}</tbody></table>
-      <div className="row"><button disabled={!!busy || !user} onClick={remove}>{`${REMOVE.length}곳 빼기`}</button>
+      <h3 style={{ fontSize: 15, margin: '12px 0 0' }}>좌표 고치기 {FIX.length}곳</h3>
+      <table><tbody>{(fx || FIX).map(r => <tr key={r.id}><td>{r.city} · {r.name}<div className="state" style={{ margin: 0 }}>{r.why}<br />{r.from.join(', ')} → {r.to.join(', ')}</div></td><td>{r.state ? FIX_STATE[r.state] : ''}</td></tr>)}</tbody></table>
+      <div className="row"><button disabled={!!busy || !user} onClick={remove}>{`빼기 ${REMOVE.length}곳 · 좌표 ${FIX.length}곳 고치기`}</button>
         <span className="state" style={{ margin: 0 }}>{user === undefined ? '로그인 확인 중' : user ? `로그인: ${user.email || '로그인됨'}` : '로그인 안 됨 — 같은 크롬에서 앱에 로그인한 뒤 이 페이지를 새로 고치세요'}</span></div>
       {rmMsg && <div className="state" role="status">{rmMsg}</div>}
     </section>
