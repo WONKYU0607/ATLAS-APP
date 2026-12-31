@@ -43,6 +43,8 @@ const flagToIso = (e) => {
   const cps = [...(e || '')].map(c => c.codePointAt(0))
   return cps.length === 2 && cps.every(c => c >= 0x1F1E6 && c <= 0x1F1FF) ? String.fromCharCode(...cps.map(c => c - 0x1F1E6 + 65)) : null
 }
+// 언어는 한국어·영어 두 가지. 예전에 고른 일본어·중국어 등은 영어로 바꿔 보여준다
+const normLang = (l) => (l === 'ko' || l === 'en') ? l : (l ? 'en' : 'ko')
 const guessCountryFromLocale = () => {
   try {
     const langs = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language]
@@ -56,6 +58,7 @@ const guessCountryFromLocale = () => {
   return 'South Korea'
 }
 import { useVisa, visaText } from './visa'
+import { loadPlaceNames, placeName, placeNamesDone } from './placeNames'
 import { onAuth, loginEmail, signupEmail, loginGoogle, logout, loadUserData, saveUserData, updateUserProfile, shareCourse, loadSharedCourses, deleteSharedCourse, uploadPhoto, addComment, deleteComment, createJournal, loadJournals, updateJournal, deleteJournal, toggleJournalLike, addJournalComment, deleteJournalComment, uploadJournalPhoto, getCityCache, setCityCache, uploadAttractionsArchive, uploadAttractionPhotos, getAttractionPhotos, getCityAttractionPhotos, deleteAttractionPhoto, setAttractionCoverPhoto, searchCommonsPhotos, uploadPhotosFromUrls, getExcludedAttractions, addExcludedAttraction, getCompletedCities, addCompletedCity, addCompletedCities, removeCompletedCity, getCityDoc } from './firebase'
 
 
@@ -200,7 +203,7 @@ function App() {
   const hoveredCountryRef = useRef(null)  // hover 하이라이트: state 대신 ref (effect 재실행 없이 색만 갱신 → 드래그 렉 방지)
   const [showCountryInfo, setShowCountryInfo] = useState(false)
   const [infoExpanded, setInfoExpanded] = useState(false) // A안: 컴팩트(헤더만) ↔ 전체 펼침
-  const [lang, setLang] = useState(() => { try { return localStorage.getItem('atlas_lang') || 'ko' } catch { return 'ko' } })
+  const [lang, setLang] = useState(() => { try { return normLang(localStorage.getItem('atlas_lang')) } catch { return 'ko' } })
   const commonsKey = selectedCity ? `${selectedCity._koName || selectedCity.name}_${lang}` : ''
   const commonsBatch = commonsStore[commonsKey] || null
   const setCommonsBatch = (v) => setCommonsStore(st => {
@@ -1004,7 +1007,7 @@ function App() {
           if (data.savedCourses?.length) { setSavedCourses(data.savedCourses); localStorage.setItem('atlas_saved_courses', JSON.stringify(data.savedCourses)) }
           if (data.visited && Object.keys(data.visited).length) { setVisited(data.visited); localStorage.setItem('atlas_visited', JSON.stringify(data.visited)) }
           if (data.homeCountry) { setHomeCountry(data.homeCountry); localStorage.setItem('atlas_home_country', data.homeCountry) }
-          if (data.lang) { setLang(data.lang); localStorage.setItem('atlas_lang', data.lang) }
+          if (data.lang) { const l = normLang(data.lang); setLang(l); localStorage.setItem('atlas_lang', l) }
           setTimeout(() => { userSyncRef.current = false }, 500)
         } else {
           // 첫 로그인: localStorage → Firestore 마이그레이션
@@ -1264,12 +1267,27 @@ function App() {
     if (lang === 'zh') return tr[2] || stripCityTag(koName)
     return stripCityTag(koName)
   }
+  // 관광지 이름 파일(한국어·영어): place_id가 있는 관광지가 화면에 나올 때 그 언어 파일을 한 번 받는다
+  const [placeNamesVer, setPlaceNamesVer] = useState(0)
+  const needPlaceNames = hotspots.length > 0 || spotSearchResults.length > 0 || favorites.some(f => f.place_id)
+    || courseItems.some(it => it.place_id) || courseDays.some(d => (d.items || []).some(it => it.place_id))
+    || (guideData?.course || []).some(d => (d.items || []).some(it => it.place_id))
+  useEffect(() => {
+    if (!needPlaceNames) return
+    let on = true
+    loadPlaceNames(lang).then(() => { if (on) setPlaceNamesVer(v => v + 1) })
+    return () => { on = false }
+  }, [needPlaceNames, lang])
+  const spotName = (p) => placeName(p?.place_id, lang) || p?.name || ''
+
   // 코스 아이템 동적 번역 (저장 시점 언어와 현재 언어가 다를 때)
   const getCourseItemName = (item) => {
     if (item.source === 'city') return getCityName(item.name || item.cityName)
     if (item.source === 'spot') {
       if (item.wikiTitle && lang !== 'ko') return item.wikiTitle
     }
+    const fromFile = placeName(item.place_id, lang)
+    if (fromFile) return fromFile
     // hotspot/restaurant → 저장된 언어별 캐시 우선, 없으면 현재 로드된 데이터에서 place_id로 매칭
     if (item.nameI18n && item.nameI18n[lang]) return item.nameI18n[lang]
     if (item.place_id) {
@@ -1283,7 +1301,8 @@ function App() {
   // 코스 핫플/맛집 이름 다국어 lazy 캐시(B방식): 현재 언어 이름이 없으면 place_id로 그 언어 결과를 받아 nameI18n에 저장.
   // 한 번 받으면 캐시되어 언어 바꿔도 재호출 없음.
   useEffect(() => {
-    const targets = courseItems.filter(it => it.place_id && (it.source === 'hotspot' || it.source === 'restaurant') && !(it.nameI18n && it.nameI18n[lang]))
+    if (!placeNamesDone(lang)) return   // 이름 파일을 받는 중이면 기다림(파일에 있는 이름은 구글에 다시 묻지 않음)
+    const targets = courseItems.filter(it => it.place_id && (it.source === 'hotspot' || it.source === 'restaurant') && !(it.nameI18n && it.nameI18n[lang]) && !placeName(it.place_id, lang))
     if (targets.length === 0) return
     let cancelled = false
     const langParam = lang === 'zh' ? 'zh-CN' : lang
@@ -1309,7 +1328,7 @@ function App() {
       setCourseDays(prev => { const n = prev.map(day => ({ ...day, items: apply(day.items || []) })); localStorage.setItem('atlas_course_days', JSON.stringify(n)); return n })
     })()
     return () => { cancelled = true }
-  }, [courseItems, lang])
+  }, [courseItems, lang, placeNamesVer])
 
   // ── 다국어 코스 빌더 (커뮤니티 공유 시) ──
   const buildItemI18n = (item) => {
@@ -3523,7 +3542,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                               onMouseEnter={e=>e.currentTarget.style.background='#ede8e0'} onMouseLeave={e=>e.currentTarget.style.background='transparent'}>
                               <span style={{fontSize:10,width:24,height:24,borderRadius:6,background:f.type==='hotspot'?'#f5f0ea':'#eef5ea',display:'flex',alignItems:'center',justifyContent:'center',fontWeight:700,color:f.type==='hotspot'?'#c8856a':'#6fa870'}}>{f.type==='hotspot'?'H':'F'}</span>
                               <div style={{flex:1,minWidth:0}}>
-                                <div style={{fontSize:12,fontWeight:600,color:'#1a1714',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{(f.place_id && hotspots.find(p=>p.place_id===f.place_id))?.name || f.name}</div>
+                                <div style={{fontSize:12,fontWeight:600,color:'#1a1714',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{placeName(f.place_id, lang) || (f.place_id && hotspots.find(p=>p.place_id===f.place_id))?.name || f.name}</div>
                                 <div style={{fontSize:10,color:'#9a8070'}}>{f.rating?` ${f.rating}`:''} {getCityName(f.cityName)||f.cityDisplayName||''}</div>
                               </div>
                               <button onClick={e=>{e.preventDefault();e.stopPropagation();toggleFav(f)}} style={{background:'none',border:'none',color:'#9a8070',fontSize:13,cursor:'pointer',padding:2}}>✕</button>
@@ -3903,7 +3922,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                                   <div style={{width:64,height:64,borderRadius:10,background:'#f0e9e1',flexShrink:0}}/>
                                 )}
                                 <div style={{flex:1,minWidth:0,paddingTop:2}}>
-                                  <div style={{fontSize:14,fontWeight:700,color:'#1a1714'}}>{it.displayName || it.name}</div>
+                                  <div style={{fontSize:14,fontWeight:700,color:'#1a1714'}}>{placeName(it.place_id, lang) || it.displayName || it.name}</div>
                                   {it.vicinity && <div style={{fontSize:12,color:'#94a3b8',marginTop:2,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{it.vicinity}</div>}
                                 </div>
                               </div>
@@ -4468,12 +4487,12 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                                     style={{textDecoration:'none',display:'flex',gap:10,padding:8,alignItems:'center',background:'#faf7f3',border:'1px solid #ede8e0',borderRadius:10,cursor:'pointer'}}>
                                     {false ? (
                                       <img src={`https://maps.googleapis.com/maps/api/place/photo?maxwidth=160&photo_reference=${r.photos[0].photo_reference}&key=${import.meta.env.VITE_GOOGLE_API_KEY}`}
-                                        alt={r.name} style={{width:54,height:54,borderRadius:8,objectFit:'cover',flexShrink:0}}/>
+                                        alt={spotName(r)} style={{width:54,height:54,borderRadius:8,objectFit:'cover',flexShrink:0}}/>
                                     ) : (
                                       <div style={{width:54,height:54,borderRadius:8,background:'#f0e9e1',flexShrink:0}}/>
                                     )}
                                     <div style={{flex:1,minWidth:0}}>
-                                      <div style={{fontSize:12.5,fontWeight:700,color:'#1a1714',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.name}</div>
+                                      <div style={{fontSize:12.5,fontWeight:700,color:'#1a1714',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{spotName(r)}</div>
                                       {r.rating && <div style={{fontSize:11,color:'#c8a870',fontWeight:600,marginTop:2}}>★ {r.rating}{r.user_ratings_total?` (${r.user_ratings_total.toLocaleString()})`:''}</div>}
                                       {(r.vicinity||r.formatted_address) && <div style={{fontSize:9.5,color:'#b0a89e',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',marginTop:2}}>{r.vicinity||r.formatted_address}</div>}
                                     </div>
@@ -4579,7 +4598,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                                   {(attrPhotos[place.place_id] && attrPhotos[place.place_id].length) ? (
                                     <div onClick={e=>{e.preventDefault();e.stopPropagation();setGalleryView({photos:attrPhotos[place.place_id],idx:0,placeId:place.place_id,country:selectedCity.countryEn||'Unknown',city:selectedCity._koName||selectedCity.name})}}
                                       style={{position:'relative',width:72,height:72,borderRadius:10,overflow:'hidden',flexShrink:0,cursor:'pointer'}}>
-                                      <img src={(attrPhotos[place.place_id][0].url||attrPhotos[place.place_id][0])} alt={place.name} style={{width:'100%',height:'100%',objectFit:'cover'}}/>
+                                      <img src={(attrPhotos[place.place_id][0].url||attrPhotos[place.place_id][0])} alt={spotName(place)} style={{width:'100%',height:'100%',objectFit:'cover'}}/>
                                       {attrPhotos[place.place_id].length>1 && (
                                         <div style={{position:'absolute',bottom:3,right:3,background:'rgba(0,0,0,.65)',color:'#fff',fontSize:9,fontWeight:700,padding:'1px 5px',borderRadius:8}}>{attrPhotos[place.place_id].length}</div>
                                       )}
@@ -4588,7 +4607,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                                     <div style={{width:72,height:72,borderRadius:10,background:'#f5f0ea',display:'flex',alignItems:'center',justifyContent:'center',fontSize:11,fontWeight:600,color:'#c8b8a8',flexShrink:0}}>Place</div>
                                   )}
                                   <div style={{flex:1,minWidth:0}}>
-                                    <div style={{fontSize:13.5,fontWeight:700,color:'#1a1714',marginBottom:3,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{place.name}</div>
+                                    <div style={{fontSize:13.5,fontWeight:700,color:'#1a1714',marginBottom:3,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{spotName(place)}</div>
                                     {place.rating && (
                                       <div style={{display:'flex',alignItems:'center',gap:5,marginBottom:3}}>
                                         <span style={{fontSize:11.5,color:'#c8a870',fontWeight:600}}>★ {place.rating}</span>

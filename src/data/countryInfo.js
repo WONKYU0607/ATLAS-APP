@@ -60,8 +60,6 @@ export const getCountryDisplayName = (enName, targetLang) => {
 export const LANG_OPTIONS = [
   { code:'en', label:'English', flag:'🇺🇸' },
   { code:'ko', label:'한국어', flag:'🇰🇷' },
-  { code:'ja', label:'日本語', flag:'🇯🇵' },
-  { code:'zh', label:'中文', flag:'🇨🇳' },
 ]
 
 // ── 국기 이모지 → 이미지 URL 변환 ──────────────────────────────────
