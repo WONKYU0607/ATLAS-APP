@@ -227,7 +227,7 @@ function App() {
     </section>
 
     <section><h2>6. 확인된 관광지 빼기·좌표 고치기</h2>
-      <p>위치 확인에서 좌표가 엉뚱한 곳으로 확인된 6곳과, 같은 곳이 두 번 들어간 5쌍의 한쪽(리뷰가 적은 쪽)을 앱의 영구 제외 버튼과 똑같이 그 도시 목록에서만 뺍니다. 다른 도시 목록과 사진은 그대로입니다. 좌표가 관광지 본체가 아닌 곳에 찍힌 3곳은 좌표를 고칩니다. 이 단계만 앱 데이터를 바꾸며, 앱에 로그인한 크롬에서만 됩니다.</p>
+      <p>위치 확인 뒤 정한 대로, 빼기로 한 곳(좌표가 엉뚱한 곳, 같은 곳이 두 번 든 곳의 한쪽, 옮겨 간 곳, 숙소·행사장, 투어 업체)은 앱의 영구 제외 버튼과 똑같이 그 도시 목록에서만 빼고, 좌표가 관광지 본체가 아닌 곳은 좌표를 고칩니다. 다른 도시 목록과 사진은 그대로입니다. 이미 한 것은 건너뜁니다. 이 단계만 앱 데이터를 바꾸며, 앱에 로그인한 크롬에서만 됩니다.</p>
       <h3 style={{ fontSize: 15, margin: '12px 0 0' }}>빼기 {REMOVE.length}곳</h3>
       <table><tbody>{(rm || REMOVE).map(r => <tr key={r.city + r.id}><td>{r.city} · {r.name}<div className="state" style={{ margin: 0 }}>{r.why}</div></td><td>{r.state ? RM_STATE[r.state] : ''}</td></tr>)}</tbody></table>
       <h3 style={{ fontSize: 15, margin: '12px 0 0' }}>좌표 고치기 {FIX.length}곳</h3>
