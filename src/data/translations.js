@@ -73,7 +73,7 @@ export const T = {
   // ── 사이드 패널 번역 ──
   openNow:{ko:'● 영업중',en:'● Open',ja:'● 営業中',zh:'● 营业中'},
   closedNow:{ko:'● 영업종료',en:'● Closed',ja:'● 営業終了',zh:'● 已关闭'},
-  noData:{ko:'데이터가 없습니다',en:'No data available',ja:'データがありません',zh:'暂无数据'},
+  noData:{ko:'관광지 데이터가 없습니다',en:'No attraction data available',ja:'観光地データがありません',zh:'暂无景点数据'},
   // ── 공유/즐겨찾기 번역 ──
   linkCopy:{ko:'🔗 링크 복사',en:'🔗 Copy Link',ja:'🔗 リンクコピー',zh:'🔗 复制链接'},
   shareBtn:{ko:'📤 공유하기',en:'📤 Share',ja:'📤 共有',zh:'📤 分享'},

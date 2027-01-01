@@ -61,7 +61,7 @@ const guessCountryFromLocale = () => {
   return 'South Korea'
 }
 import { useVisa, visaText } from './visa'
-import { loadPlaceNames, placeName, placeAddr, placeNamesDone } from './placeNames'
+import { loadPlaceNames, placeName, placeAddr } from './placeNames'
 import { onAuth, loginEmail, signupEmail, loginGoogle, logout, loadUserData, saveUserData, updateUserProfile, shareCourse, loadSharedCourses, deleteSharedCourse, uploadPhoto, addComment, deleteComment, createJournal, loadJournals, updateJournal, deleteJournal, toggleJournalLike, addJournalComment, deleteJournalComment, uploadJournalPhoto, getCityCache, setCityCache, uploadAttractionsArchive, uploadAttractionPhotos, getAttractionPhotos, getCityAttractionPhotos, deleteAttractionPhoto, setAttractionCoverPhoto, searchCommonsPhotos, uploadPhotosFromUrls, getExcludedAttractions, addExcludedAttraction, getCompletedCities, addCompletedCity, addCompletedCities, removeCompletedCity, getCityDoc } from './firebase'
 
 
@@ -194,15 +194,6 @@ function App() {
   const [descFailed, setDescFailed] = useState(false) // 소개글 AI 생성 최종 실패 시 재시도 버튼 표시용
   const [searchQuery, setSearchQuery] = useState('')
   const [showDrop, setShowDrop] = useState(false)
-  const [spotSearchQuery, setSpotSearchQuery] = useState('')      // 추천탭: 장소 검색해 코스 추가
-  const [spotSearchResults, setSpotSearchResults] = useState([])
-  const [spotSearchLoading, setSpotSearchLoading] = useState(false)
-  // 숙소(호텔/에어비앤비 등) — Day별 설정, 최근 기록으로 빠른 재선택
-  const [hotelSearchQuery, setHotelSearchQuery] = useState('')
-  const [hotelSearchResults, setHotelSearchResults] = useState([])
-  const [hotelSearchLoading, setHotelSearchLoading] = useState(false)
-  const [hotelSearchDayIdx, setHotelSearchDayIdx] = useState(null)  // 숙소 설정 패널 열린 Day (null=닫힘)
-  const [recentHotels, setRecentHotels] = useState(() => { try { return JSON.parse(localStorage.getItem('atlas_recent_hotels') || '[]') } catch { return [] } })
   const hoveredCountryRef = useRef(null)  // hover 하이라이트: state 대신 ref (effect 재실행 없이 색만 갱신 → 드래그 렉 방지)
   const [showCountryInfo, setShowCountryInfo] = useState(false)
   const [infoExpanded, setInfoExpanded] = useState(false) // A안: 컴팩트(헤더만) ↔ 전체 펼침
@@ -283,8 +274,6 @@ function App() {
     try { return JSON.parse(localStorage.getItem('atlas_course_days') || '[]') } catch { return [] }
   })
   const [showCoursePlanner, setShowCoursePlanner] = useState(false)
-  const [routeCache, setRouteCache] = useState({})
-  const [loadingRoutes, setLoadingRoutes] = useState(false)
   const [courseTransport, setCourseTransport] = useState('transit')
   const [dragItem, setDragItem] = useState(null)
   const [courseCompact, setCourseCompact] = useState(false)  // 코스 관광지 컴팩트(한눈에 보기) 토글
@@ -781,15 +770,8 @@ function App() {
     }
     const order = []; const groups = {}
     let optimized = []
-    if (day.hotel && day.hotel.lat != null) {
-      // 숙소를 시작점으로 고정 → 숙소에서 가까운 순으로 관광지 정렬 (숙소 노드는 결과에서 제외)
-      const h = { _lat: day.hotel.lat, _lng: day.hotel.lng, lat: day.hotel.lat, lng: day.hotel.lng, __hotel: true }
-      const seq = twoOpt(nn([h, ...day.items], 0))
-      optimized = seq.filter(x => !x.__hotel)
-    } else {
-      for (const it of day.items) { const k = it.cityName || '__'; if (!groups[k]) { groups[k] = []; order.push(k) } groups[k].push(it) }
-      for (const k of order) optimized = optimized.concat(bestRoute(groups[k]))
-    }
+    for (const it of day.items) { const k = it.cityName || '__'; if (!groups[k]) { groups[k] = []; order.push(k) } groups[k].push(it) }
+    for (const k of order) optimized = optimized.concat(bestRoute(groups[k]))
     // 시간표(etaMin) 재계산 — 누적 이동시간(도로보정 1.35) + 체류시간
     let clock = 0
     const finalItems = optimized.map((it, i) => {
@@ -853,61 +835,14 @@ function App() {
     saveCourseDays(days)
   }
 
-  // Directions API
-  const getDirQuery = (item) => item.place_id ? `place_id:${item.place_id}` : `${item.wikiTitle || item.name}, ${item.cityDisplayName || item.cityName}`
-  const getRouteKey = (a, b, mode) => `${getDirQuery(a)}|${getDirQuery(b)}|${mode}`
-  // 숙소 설정 시 Day 동선 = 숙소 → 관광지들 → 숙소 (앞뒤 숙소 구간 추가). 미설정이면 관광지만
-  const courseSeq = (day) => {
-    const its = (day?.items || []).filter(it => it && (it.name || it.place_id))
-    if (day?.hotel && (day.hotel.place_id || day.hotel.name) && day.hotel.lat != null) return [day.hotel, ...its, day.hotel]
-    return its
-  }
+  // Day 동선 = 담은 장소 순서 (구간 시간·거리는 '길 찾기(구글 연동)' 버튼에서 구글 지도로 확인)
+  const courseSeq = (day) => (day?.items || []).filter(it => it && (it.name || it.place_id))
 
-  const fetchAllRoutes = async (days, mode) => {
-    setLoadingRoutes(true)
-    const results = {}; const fetches = []
-    days.forEach(day => {
-      const seq = courseSeq(day)
-      for (let i = 0; i < seq.length - 1; i++) {
-        const key = getRouteKey(seq[i], seq[i + 1], mode)
-        if (!routeCache[key] && !fetches.some(f => f.key === key)) {
-          fetches.push({ key, o: getDirQuery(seq[i]), d: getDirQuery(seq[i + 1]) })
-        }
-      }
-    })
-    await Promise.all(fetches.map(async ({ key, o, d }) => {
-      try {
-        const res = await fetch(`/api/directions?origin=${encodeURIComponent(o)}&destination=${encodeURIComponent(d)}&mode=${mode}&language=${lang==='zh'?'zh-CN':lang}`)
-        const data = await res.json()
-        if (data.routes?.[0]?.legs?.[0]) {
-          const leg = data.routes[0].legs[0]
-          results[key] = { distance: leg.distance.text, duration: leg.duration.text, durationSec: leg.duration.value }
-        } else { results[key] = { distance: '—', duration: null, durationSec: 0, noRoute: true } }
-      } catch { results[key] = { distance: '—', duration: null, durationSec: 0, noRoute: true } }
-    }))
-    setRouteCache(prev => ({ ...prev, ...results }))
-    setLoadingRoutes(false)
-  }
-
-  // 플래너 열릴 때/day 변경 시 경로 자동 로드
   // 추천 제외 관광지 목록 로드 (1회)
   useEffect(() => {
     getExcludedAttractions().then(ids => setExcludedIds(new Set(ids))).catch(() => {})
     getCompletedCities().then(cs => setCompletedCities(new Set(cs))).catch(() => {})
   }, [])
-
-  useEffect(() => {
-    if (showCoursePlanner && courseDays.length > 0) {
-      const hasUncached = courseDays.some(day => {
-        const seq = courseSeq(day)
-        for (let i = 0; i < seq.length - 1; i++) {
-          if (!routeCache[getRouteKey(seq[i], seq[i + 1], courseTransport)]) return true
-        }
-        return false
-      })
-      if (hasUncached) fetchAllRoutes(courseDays, courseTransport)
-    }
-  }, [showCoursePlanner, courseDays, courseTransport])
 
   // 코스 플래너가 닫히거나 선택 도시가 없어지면 책넘기기 상태 해제
   useEffect(() => { if (!showCoursePlanner || !selectedCity) setCityPeek(false) }, [showCoursePlanner, selectedCity])
@@ -920,9 +855,6 @@ function App() {
       setShowSwipeHint(false)
     }
   }, [isMobile, showCoursePlanner, selectedCity])
-
-  // 언어 변경 시 경로 캐시 초기화 (Directions API 응답 언어가 다름)
-  useEffect(() => { setRouteCache({}) }, [lang])
 
   // 페이지 첫 터치 감지 → 호버 영구 비활성화 (브라우저 (hover:hover) 오보고 우회)
   useEffect(() => {
@@ -1271,8 +1203,8 @@ function App() {
     return stripCityTag(koName)
   }
   // 관광지 이름 파일(한국어·영어): place_id가 있는 관광지가 화면에 나올 때 그 언어 파일을 한 번 받는다
-  const [placeNamesVer, setPlaceNamesVer] = useState(0)
-  const needPlaceNames = hotspots.length > 0 || spotSearchResults.length > 0 || favorites.some(f => f.place_id)
+  const [, setPlaceNamesVer] = useState(0)   // 파일을 받으면 다시 그리기만
+  const needPlaceNames = hotspots.length > 0 || favorites.some(f => f.place_id)
     || courseItems.some(it => it.place_id) || courseDays.some(d => (d.items || []).some(it => it.place_id))
     || (guideData?.course || []).some(d => (d.items || []).some(it => it.place_id))
   useEffect(() => {
@@ -1302,37 +1234,7 @@ function App() {
   }
   const getCourseItemCity = (item) => getCityName(item.cityName || item.name)
 
-  // 코스 핫플/맛집 이름 다국어 lazy 캐시(B방식): 현재 언어 이름이 없으면 place_id로 그 언어 결과를 받아 nameI18n에 저장.
-  // 한 번 받으면 캐시되어 언어 바꿔도 재호출 없음.
-  useEffect(() => {
-    if (!placeNamesDone(lang)) return   // 이름 파일을 받는 중이면 기다림(파일에 있는 이름은 구글에 다시 묻지 않음)
-    const targets = courseItems.filter(it => it.place_id && (it.source === 'hotspot' || it.source === 'restaurant') && !(it.nameI18n && it.nameI18n[lang]) && !placeName(it.place_id, lang))
-    if (targets.length === 0) return
-    let cancelled = false
-    const langParam = lang === 'zh' ? 'zh-CN' : lang
-    let nameCache = {}
-    try { nameCache = JSON.parse(localStorage.getItem('atlas_name_i18n') || '{}') } catch {}
-    ;(async () => {
-      const resolved = {}
-      let cacheUpdated = false
-      for (const it of targets) {
-        if (nameCache[it.place_id] && nameCache[it.place_id][lang]) { resolved[it.place_id] = nameCache[it.place_id][lang]; continue }  // 번역 캐시 우선 → 재검색 0회
-        try {
-          const q = it.displayName || it.name
-          const r = await fetch(`/api/places?query=${encodeURIComponent(q)}&lat=${it.lat}&lng=${it.lng}&language=${langParam}`)
-          const d = await r.json()
-          const hit = (d.results || []).find(p => p.place_id === it.place_id)  // place_id 정확 매칭만 (오번역 방지)
-          if (hit?.name) { resolved[it.place_id] = hit.name; nameCache[it.place_id] = { ...(nameCache[it.place_id] || {}), [lang]: hit.name }; cacheUpdated = true }
-        } catch {}
-      }
-      if (cacheUpdated) { try { localStorage.setItem('atlas_name_i18n', JSON.stringify(nameCache)) } catch {} }
-      if (cancelled || Object.keys(resolved).length === 0) return
-      const apply = (arr) => arr.map(it => (it.place_id && resolved[it.place_id]) ? { ...it, nameI18n: { ...(it.nameI18n || {}), [lang]: resolved[it.place_id] } } : it)
-      setCourseItems(prev => { const n = apply(prev); localStorage.setItem('atlas_course', JSON.stringify(n)); return n })
-      setCourseDays(prev => { const n = prev.map(day => ({ ...day, items: apply(day.items || []) })); localStorage.setItem('atlas_course_days', JSON.stringify(n)); return n })
-    })()
-    return () => { cancelled = true }
-  }, [courseItems, lang, placeNamesVer])
+  // 코스 이름: 이름 파일 → 예전에 받아 둔 nameI18n → 저장된 이름 순서로 씀(구글에 다시 묻던 유료 검색은 제거)
 
   // ── 다국어 코스 빌더 (커뮤니티 공유 시) ──
   const buildItemI18n = (item) => {
@@ -1357,16 +1259,13 @@ function App() {
   }
 
   const buildCourseI18n = (course) => {
-    const tr = course.transport || courseTransport
     const newDays = (course.days || []).map(d => {
       const items = d.items || []
       return {
         ...d,
-        items: items.map((it, i) => {
+        items: items.map((it) => {
           const i18n = buildItemI18n(it)
-          let legToNext = null
-          if (items[i + 1]) { const r = routeCache[getRouteKey(it, items[i + 1], tr)]; if (r && !r.noRoute) legToNext = { distance: r.distance, duration: r.duration } }
-          return { ...it, i18n: i18n.names, cityI18n: i18n.cityNames, legToNext }
+          return { ...it, i18n: i18n.names, cityI18n: i18n.cityNames, legToNext: null }   // 구간 경로 계산 제거(구글 유료)
         })
       }
     })
@@ -1449,15 +1348,6 @@ function App() {
 
     // ── Day별 슬라이드 ──
     courseDays.forEach((day, di) => {
-      // Day 총 이동시간 계산
-      let totalSec = 0
-      for (let i = 0; i < day.items.length - 1; i++) {
-        const rk = getRouteKey(day.items[i], day.items[i + 1], courseTransport)
-        if (routeCache[rk]?.durationSec) totalSec += routeCache[rk].durationSec
-      }
-      const totalMin = Math.round(totalSec / 60)
-      const totalStr = totalMin > 0 ? (Math.floor(totalMin/60) > 0 ? `${Math.floor(totalMin/60)}h ${totalMin%60}m` : `${totalMin}m`) : ''
-
       const slide = pptx.addSlide()
       slide.background = { color: 'FFFFFF' }
 
@@ -1478,7 +1368,6 @@ function App() {
       const headerRight = []
       if (courseTripStart) headerRight.push(formatDate(getDayDate(di)))
       headerRight.push(`${day.items.length} ${lang==='ko'?'곳':'places'}`)
-      if (totalStr) headerRight.push(totalStr)
       slide.addText(headerRight.join('   ·   '), { x: 6.5, y: 0.12, w: 6.2, h: 0.65, fontSize: 11, color: '1F2937', fontFace: 'Arial', align: 'right', valign: 'middle' })
 
       // 테이블 — 행 높이를 장소 수에 맞게 자동 조절
@@ -1494,33 +1383,24 @@ function App() {
         { text: lang==='ko'?'장소':'Place', options: { ...hOpt } },
         ...(singleCity ? [] : [{ text: lang==='ko'?'도시':'City', options: { ...hOpt } }]),
         { text: lang==='ko'?'별점':'Rating', options: { ...hOpt, align: 'center' } },
-        { text: lang==='ko'?'다음 이동':'To Next', options: { ...hOpt, align: 'center' } },
       ])
 
       day.items.forEach((item, idx) => {
         const bgColor = idx % 2 === 0 ? 'FFFFFF' : 'faf8f5'
         const fs = itemCount > 8 ? 9 : 11
 
-        let routeText = '—'
-        if (idx < day.items.length - 1) {
-          const rk = getRouteKey(day.items[idx], day.items[idx + 1], courseTransport)
-          const route = routeCache[rk]
-          if (route && !route.noRoute) routeText = `${route.duration}  ·  ${route.distance}`
-        }
-
         rows.push([
           { text: `${idx + 1}`, options: { fill: { color: bgColor }, color: ACCENT, bold: true, fontSize: fs, align: 'center', valign: 'middle' } },
           { text: getCourseItemName(item), options: { fill: { color: bgColor }, color: '1a1714', bold: true, fontSize: fs, valign: 'middle' } },
           ...(singleCity ? [] : [{ text: getCourseItemCity(item), options: { fill: { color: bgColor }, color: '1F2937', fontSize: fs - 1, valign: 'middle' } }]),
           { text: item.rating ? `★ ${item.rating}` : '-', options: { fill: { color: bgColor }, color: item.rating ? 'b45309' : '94a3b8', fontSize: fs - 1, align: 'center', bold: !!item.rating, valign: 'middle' } },
-          { text: routeText, options: { fill: { color: bgColor }, color: '1F2937', fontSize: itemCount > 8 ? 7 : 8, align: 'center', valign: 'middle' } },
         ])
       })
 
       slide.addTable(rows, {
         x: 0.4, y: 1.05, w: 12.5,
         border: { type: 'solid', pt: 0.5, color: 'e8e2d8' },
-        colW: singleCity ? [0.5, 7.4, 1.4, 3.2] : [0.5, 5.6, 2.8, 1.2, 2.4],
+        colW: singleCity ? [0.5, 10.6, 1.4] : [0.5, 7.6, 3.2, 1.2],
         rowH: [headerH, ...day.items.map(() => rowH)],
         fontFace: 'Arial',
         valign: 'middle',
@@ -1939,7 +1819,6 @@ function App() {
       setSidePanel(null)
       setFoodCulture(null)
       setActiveTab('hotspots')   // 새 도시 진입 시 항상 추천 관광지부터
-      setSpotSearchQuery(''); setSpotSearchResults([])   // 장소 검색 초기화
       prefetchFoodCulture(selectedCity)   // 음식문화 미리 생성(백그라운드) → 탭 누를 때 즉시
     } else {
       setHotspots([])
@@ -2799,7 +2678,6 @@ function App() {
   // 임의 도시의 핫플(관광 명소) 배열을 반환 (state 안 건드림, AI 코스용)
   const fetchHotspotsFor = async (city) => {
     if (!city?.lat || !city?.lng) return []
-    const langParam = 'en'   // 관광지 검색은 영어로 고정: 결과가 영어 이름으로 나와 사진 찾기 수월(화면 UI 언어와 무관, 데이터 수집용)
     const cityKey = city._koName || city.name
     const fsKey = `${cityKey}_${ATTR_LANG}`
     const lsKey = `hotspots_${fsKey}`
@@ -2812,202 +2690,16 @@ function App() {
       if (!add.length) return list
       return [...list, ...add].sort((a, b) => (b.user_ratings_total || 0) - (a.user_ratings_total || 0))
     }
-    // 1) localStorage 캐시 우선 (Firestore 실패해도 재클릭 시 API 재호출 방지)
+    // 1) localStorage 캐시 우선
     try { const raw = localStorage.getItem(lsKey); if (raw) { const arr = JSON.parse(raw); if (arr && arr.length) { console.log('[Hotspots] localStorage 캐시 히트:', fsKey); setHotspotDiag({ city: cityKey, state: 'cached' }); return mergeManual(arr) } } } catch {}
     // 2) Firestore 공용 캐시
     try {
       const cc = await getCityCache(fsKey)
       console.log('[Hotspots] Firestore 조회:', fsKey, '→', cc?.hotspots?.length ? `캐시 ${cc.hotspots.length}개 히트` : '캐시 없음/빈값', cc)
       if (cc?.hotspots && cc.hotspots.length) { const m = mergeManual(cc.hotspots, cc.manualHotspots); try { localStorage.setItem(lsKey, JSON.stringify(m)) } catch {}; return m }
-    } catch (e) { console.error('[Hotspots] Firestore 조회 실패(→API 호출됨):', fsKey, e) }
-    console.warn('[Hotspots] 캐시 미스 → API 18키워드 호출:', fsKey)
-    const cityName = getCityName(cityKey)   // 현재 언어 도시명 (UI/필터용)
-    const cityNameEn = (CITY_I18N[cityKey] && CITY_I18N[cityKey][0]) || cityName   // 검색 쿼리는 영어로 (Google 범용)
-    // ── 관광 유형별 분산 Text Search (전 세계 보편 8종) — 반경 의존 제거로 외곽 명소 누락 방지 ──
-    const CATS = {
-      ko: ['관광명소','명소','랜드마크','궁궐','성','유적','사찰','성당','사원','공원','정원','박물관','미술관','전망대','시장'],
-      en: ['tourist attractions','landmarks','monuments','palace','castle','historic site','temple','shrine','church','mosque','park','garden','museum','gallery','viewpoint','observation deck','market'],
-      ja: ['観光スポット','名所','ランドマーク','城','史跡','遺跡','寺','神社','教会','公園','庭園','博物館','美術館','展望台','市場'],
-      zh: ['旅游景点','名胜','地标','宫殿','城堡','古迹','寺庙','教堂','公园','花园','博物馆','美术馆','观景台','市场','广场'],
-    }
-    const cats = CATS.en   // 검색은 영어 카테고리로 통일 (Google 영어가 전세계 가장 잘 잡힘)
-    // 행정구역이 달라 분산쿼리에 안 잡히는 핵심 명소 — 이름으로 직접 검색해 추가(queries) + 오염필터 통과(allow)
-    const EXTRA_SPOTS = {
-      '카이로': { queries: ['기자 피라미드', '스핑크스 기자'], allow: ['기자','Giza','피라미드','Pyramid','스핑크스','Sphinx'] },
-      '베이징': { queries: ['만리장성 바다링', '만리장성 무톈위'], allow: ['만리장성','Great Wall','长城','Badaling','Mutianyu','바다링','무톈위'] },
-      '아테네': { queries: ['수니온 포세이돈 신전', 'Temple of Poseidon Sounion'], allow: ['수니온','Sounion','Sounio','Poseidon','포세이돈'] },
-      '마추픽추': { queries: ['마추픽추'], allow: ['마추픽추','마추 픽추','Machu Picchu','Machupicchu'] },
-      '가마쿠라': { queries: ['에노시마', '江ノ島 신사'], allow: ['에노시마','江の島','江ノ島','Enoshima'] },
-    }
-    const extra = EXTRA_SPOTS[cityKey]
-    try {
-      const catFetches = cats.map(async (cat) => {
-        try {
-          const r = await fetch(`/api/places?query=${encodeURIComponent(cityNameEn + ' ' + cat)}&lat=${city.lat}&lng=${city.lng}&language=${langParam}`)
-          const d = await r.json()
-          return d.results || []
-        } catch { return [] }
-      })
-      const extraFetches = (extra?.queries || []).map(async (q) => {
-        try {
-          const r = await fetch(`/api/places?query=${encodeURIComponent(q)}&lat=${city.lat}&lng=${city.lng}&language=${langParam}`)
-          const d = await r.json()
-          return d.results || []
-        } catch { return [] }
-      })
-      const arrays = await Promise.all([...catFetches, ...extraFetches])
-      const seen = new Set(); const merged = []
-      for (const arr of arrays) for (const p of arr) {
-        if (p.place_id && !seen.has(p.place_id)) { seen.add(p.place_id); merged.push(p) }
-      }
-      // 오염 제거: 결과 주소에 도시명(한/영/일/중)이 든 것만 — 타지 명소(예: 인천 경복궁) 차단
-      // 예외: 행정구역 다른 핵심 명소(피라미드·만리장성·수니온 등)는 allow 키워드로 통과
-      const cityNames = [cityKey, ...(CITY_I18N[cityKey] || [])].filter(Boolean)
-      const allow = extra?.allow || []
-      // 시/도(광역) 단위로 관광지 그룹화 — 구 단위로 안 나뉘게(도쿄 신주쿠·시부야는 다 '도쿄도' 한 그룹)
-      // 그룹 키 = '시/도|국가' — 같은 이름의 다른 나라 도시(스페인 쿠엥카 vs 에콰도르 쿠엔카)가 한 그룹으로 섞여
-      // 평균좌표가 대서양 한가운데가 되고, 그 그룹 전체가 '먼 동명도시'로 차단되던 문제 방지
-      const groupKey = (p) => {
-        const segs = (p.formatted_address || '').split(',').map(s => s.trim()).filter(Boolean)
-        if (segs.length < 2) return null
-        const loc = segs[segs.length - 2].replace(/[0-9]+/g, '').trim()  // 국가 앞 세그먼트(시/도), 우편번호 제거
-        return loc.length >= 2 ? loc + '|' + segs[segs.length - 1] : null
-      }
-      const regionGroups = {}
-      for (const p of merged) {
-        const k = groupKey(p)
-        if (k) (regionGroups[k] = regionGroups[k] || []).push(p)
-      }
-      const learnThreshold = Math.max(3, merged.length * 0.25)
-      const learnedLocalities = [...new Set(Object.entries(regionGroups).filter(([, arr]) => arr.length >= learnThreshold).map(([k]) => k.split('|')[0]))]
-      const acceptNames = [...cityNames, ...learnedLocalities]
-      // 등록 안 된 동명 도시 차단: 시/도 그룹이 2개 이상일 때, 그룹 평균좌표가 도시에서 확연히 먼(150km 초과) 그룹만 제거
-      // 그룹 평균 기준이라 넓은 도시(한 그룹, 평균=도심)·구 단위는 안전. 다른 지역 동명도시(별개 그룹, 수백km)만 걸림
-      const farGroups = new Set()
-      if (city?.lat != null && Object.keys(regionGroups).length >= 2) {
-        const R = 6371, toR = Math.PI / 180
-        for (const loc in regionGroups) {
-          const pts = regionGroups[loc].map(p => p.geometry?.location).filter(l => l && l.lat != null)
-          if (!pts.length) continue
-          const mlat = pts.reduce((s, l) => s + l.lat, 0) / pts.length
-          const mlng = pts.reduce((s, l) => s + l.lng, 0) / pts.length
-          const dLat = (mlat - city.lat) * toR, dLng = (mlng - city.lng) * toR
-          const a = Math.sin(dLat/2)**2 + Math.cos(city.lat*toR) * Math.cos(mlat*toR) * Math.sin(dLng/2)**2
-          if (R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a)) > 150) farGroups.add(loc)
-        }
-        if (farGroups.size) console.log(`[동명차단] ${cityKey}: 먼 지역 제거 [${[...farGroups].join(', ')}]`)
-      }
-      // ── 유적 자체가 등록 도시인 11곳 한정 예외 ──
-      // 이 도시들은 최상위 결과의 주소가 국가명뿐이라(페트라/보물의전당 → 'Jordan') 주소 문자열 매칭이 전부 실패함.
-      // → 유적 좌표 반경(km) 안이면 주소와 무관하게 통과. 반경은 유적별 실제 크기 기준.
-      const LANDMARK_RADIUS = { '페트라':25, '마추픽추':25, '울루루':60, '블루라군':20, '옐로스톤':90, '치첸이트사':50, '에페소':25, '보로부두르':25, '메테오라':20, '크루거국립공원':150, '세렝게티':120 }
-      const landmarkR = LANDMARK_RADIUS[cityKey] || 0
-      const distKm = (la, ln) => {
-        const R = 6371, toR = Math.PI / 180
-        const dLat = (la - city.lat) * toR, dLng = (ln - city.lng) * toR
-        const a = Math.sin(dLat/2)**2 + Math.cos(city.lat*toR) * Math.cos(la*toR) * Math.sin(dLng/2)**2
-        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a))
-      }
-      const inCity = (p) => {
-        if (landmarkR && city?.lat != null) {
-          const l = p.geometry?.location
-          if (l && l.lat != null && distKm(l.lat, l.lng) <= landmarkR) return true   // 유적 11곳 한정
-        }
-        const gk = groupKey(p)
-        if (gk && farGroups.has(gk)) return false   // 등록 안 된 동명 도시(먼 시/도 그룹) 차단
-        const addr = (p.vicinity || '') + ' ' + (p.formatted_address || '')
-        if (acceptNames.some(n => addr.includes(n))) return true
-        const hay = (p.name || '') + ' ' + addr
-        return allow.some(k => hay.includes(k))
-      }
-      // ── 지역명 자동학습(전 세계 공통): 등록 도시명이 Google 영문주소에 안 나오는 도시 구제 ──
-      // 이름매칭 통과율 58% 미만일 때만 발동 → 정상 도시(서울/도쿄 100%, 옥스퍼드 97%, 브리즈번 63%)는 미발동. 광역도시(카파도키아 50%)는 발동
-      // 자동학습 판단은 '먼 동명도시'로 차단된 결과를 뺀 나머지로만 — 에콰도르 쿠엔카 결과 때문에 통과율이 낮아져 'Ecuador'를 학습하던 문제 방지
-      const pool = merged.filter(p => { const gk = groupKey(p); return !(gk && farGroups.has(gk)) })
-      const basePass = pool.filter(inCity).length
-      if (pool.length >= 8 && basePass < pool.length * 0.58) {
-        const countryEn = (city?.countryEn || '').trim()
-        const normStr = (s) => s.toLowerCase().replace(/\s+/g, '')
-        // 행정 일반명사는 학습 금지 — City/District 등이 학습되면 인접 도시까지 통과해 오염됨
-        const STOP = new Set(['city','district','province','county','state','region','town','village','municipality','prefecture','area','division','ward','borough','township','metropolitan','capital','central','central','north','south','east','west','new','old','saint','st','de','la','el','du','merkez','mahallesi','mah','cd','sk','sokak','caddesi','rd','ave','street','road','avenue','cres','crescent','blvd','ln','ct','pl','dr','hwy','pkwy','sq','tce','terrace'])
-        const learned = []
-        // (1) 마지막 세그먼트가 국가명이 아니면 그 자체가 지역명 — 마카오형 "R. de São Paulo, Macao"
-        const lastCnt = {}
-        for (const p of pool) {
-          const segs = (p.formatted_address || '').split(',').map(s => s.trim()).filter(Boolean)
-          if (!segs.length) continue
-          const last = segs[segs.length - 1].replace(/[0-9]+/g, '').trim()
-          if (last.length >= 2) lastCnt[last] = (lastCnt[last] || 0) + 1
-        }
-        for (const [k, n] of Object.entries(lastCnt)) {
-          if (n >= pool.length * 0.5 && normStr(k) !== normStr(countryEn)) learned.push(k)
-        }
-        // (2) 마지막이 국가명이면 주소 전체를 구분자(콤마·슬래시·공백) 무관하게 토큰 분해 → 50%+ 반복 토큰 학습
-        //     캔버라형 "Parkes ACT" → ACT / 카파도키아형 "Göreme/Nevşehir Merkez/Nevşehir" → Nevşehir (슬래시 광역)
-        //     발동 조건(이름매칭 50%미만)이 정상 도시를 막고, 학습 토큰은 대부분 도시 내부 지명이라 추가 통과만 시킴(오염 아님)
-        if (!learned.length) {
-          const tokCnt = {}
-          for (const p of pool) {
-            const seen = new Set()
-            for (const t of (p.formatted_address || '').split(/[,/\s]+/)) {
-              const tok = t.replace(/[0-9]+/g, '').replace(/[.\-'"]/g, '').trim()   // 숫자·구두점 제거 (Cd. → Cd)
-              if (tok.length < 2 || seen.has(tok) || STOP.has(tok.toLowerCase())) continue
-              seen.add(tok); tokCnt[tok] = (tokCnt[tok] || 0) + 1
-            }
-          }
-          const countryToks = new Set(countryEn.split(/[,/\s]+/).map(normStr).filter(Boolean))
-          const cityToks = new Set(cityNames.flatMap(n => n.split(/[,/\s]+/)).map(normStr).filter(Boolean))
-          // 50%+ 반복 토큰 중 빈도 최상위 2개만 학습 — 진짜 공통 지역명(Nevşehir/ACT)이 도로약어(Cd/Cres)보다 빈도 높음. 노이즈 억제
-          learned.push(...Object.entries(tokCnt)
-            .filter(([t, n]) => n >= pool.length * 0.5 && !countryToks.has(normStr(t)) && !cityToks.has(normStr(t)))
-            .sort((a, b) => b[1] - a[1]).slice(0, 2).map(([t]) => t))
-        }
-        if (learned.length) {
-          acceptNames.push(...learned)   // inCity가 클로저로 참조 → 아래 ranked 필터에 즉시 반영
-          console.warn(`[지역명 자동학습] ${cityKey}: 이름매칭 ${basePass}/${pool.length} → [${learned.join(', ')}] 학습 (등록명: ${cityNames.join('/')}, 국가: ${countryEn})`)
-          setHotspotDiag({ city: cityKey, state: 'learned', learned, basePass, total: pool.length })
-        } else {
-          console.warn(`[매칭실패·학습불가] ${cityKey}: ${basePass}/${pool.length} | 등록명: ${cityNames.join('/')} | 주소샘플: ${pool[0]?.formatted_address || '-'}`)
-          // 원인 진단용: 어떤 지역명으로 뭉쳤는지 + 실제 주소 10개 (이 두 줄만 보면 별칭에 뭘 넣을지 결정 가능)
-          console.warn(`[주소분포] ${cityKey}:`, Object.entries(regionGroups).sort((x,y)=>y[1].length-x[1].length).map(([k,v])=>`${k}(${v.length})`).join(' | ') || '(그룹없음)')
-          console.warn(`[주소샘플] ${cityKey}:\n` + pool.slice(0,10).map(p=>`  ${p.name} → ${p.formatted_address || p.vicinity || '-'}`).join('\n'))
-          setHotspotDiag({ city: cityKey, state: 'failed', learned: [], basePass, total: pool.length, sample: pool[0]?.formatted_address || '' })
-        }
-      } else {
-        setHotspotDiag({ city: cityKey, state: 'ok', learned: [], basePass, total: pool.length })
-      }
-      const JUNK_TYPES = ['supermarket','grocery_or_supermarket','department_store','shopping_mall','convenience_store','store','clothing_store','electronics_store','home_goods_store','furniture_store','hardware_store','gas_station','lodging','car_dealer','restaurant','cafe','food','meal_takeaway','meal_delivery','bakery','bar','parking','travel_agency','school','university','primary_school','secondary_school','hair_care','beauty_salon','pharmacy','hospital','doctor','bank','atm','real_estate_agency','lawyer','insurance_agency','car_rental','car_repair','gym','spa']
-      const ranked = merged
-        .filter(p => p.user_ratings_total)                       // 리뷰 있는 곳만
-        .filter(p => p.rating === undefined || p.rating >= 3.5)  // 저평점 컷
-        .filter(p => (p.types || []).includes('tourist_attraction') || !(p.types || []).some(t => JUNK_TYPES.includes(t)))  // 관광지면 살림, 아니면 마트/상점 등 제외
-        .filter(inCity)                                          // 오염(타지 명소) 제거
-        .sort((a, b) => (b.user_ratings_total || 0) - (a.user_ratings_total || 0))  // 리뷰순(유명세)
-      // 관광 규모 자동 판별: 리뷰 1만+ 관광지가 10개 이상이면 대도시(25개), 아니면 소도시(15개)
-      const famousCount = ranked.filter(p => (p.user_ratings_total || 0) >= 10000).length
-      const isBigCity = famousCount >= 10
-      const limit = isBigCity ? 25 : 15
-      console.log(`[대도시판별] ${cityKey}: 리뷰1만+ ${famousCount}개 → ${isBigCity?'대도시':'소도시'}(${limit}개), 총후보 ${ranked.length}개`)
-      const list = ranked.slice(0, limit)
-      // ── 누락 후보: inCity에서 탈락한 것들(필터는 그대로, 버리지 않고 따로 담아 사용자가 판단) ──
-      // 이미 받아온 데이터를 재활용하므로 추가 API 호출 없음. 리뷰순 상위 30개만 캐시에 저장.
-      const passIds = new Set(ranked.map(p => p.place_id))
-      const missedList = merged
-        .filter(p => p.user_ratings_total && !passIds.has(p.place_id))
-        .filter(p => p.rating === undefined || p.rating >= 3.5)
-        .filter(p => (p.types || []).includes('tourist_attraction') || !(p.types || []).some(t => JUNK_TYPES.includes(t)))
-        .sort((a, b) => (b.user_ratings_total || 0) - (a.user_ratings_total || 0))
-        .slice(0, 30)
-      if (missedList.length) console.log(`[누락후보] ${cityKey}: ${missedList.length}개 —`, missedList.slice(0,5).map(p=>`${p.name}(${p.user_ratings_total})`).join(', '))
-      // 캐시 전체 삭제 후 API 재수집 시나리오: Firestore에 남은 수동분(manualHotspots)을 다시 병합해 유실 방지
-      let manual = []
-      try { const cc2 = await getCityCache(fsKey); manual = (cc2 && cc2.manualHotspots) || [] } catch {}
-      const finalList = mergeManual(list, manual)
-      try { localStorage.setItem(lsKey, JSON.stringify(finalList)) } catch {}   // 로컬 캐시 저장 (Firestore 실패 대비)
-      if (manual.length) { try { localStorage.setItem(`manualHotspots_${fsKey}`, JSON.stringify(manual)) } catch {} }   // 수동분 로컬 복원
-      try { setCityCache(fsKey, { hotspots: list, missedCandidates: missedList, manualHotspots: manual }) } catch {}   // hotspots는 자동수집분만 저장(manual은 병합 시 중복방지), manualHotspots 유지
-      return finalList
-    } catch { return [] }
+    } catch (e) { console.error('[Hotspots] Firestore 조회 실패(→빈 목록):', fsKey, e) }
+    // 3) 저장된 목록이 없는 도시(섬나라·이름만 둔 수도 등): 구글 검색 없이 빈 목록 → 화면에 '관광지 데이터가 없습니다'
+    return []
   }
 
   const fetchPlacesData = async (city) => {
@@ -3124,31 +2816,6 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
     } catch {}  // prefetch 실패는 조용히 무시 (탭 누를 때 정식 fetch가 재시도)
   }
 
-  // 추천탭: 장소 직접 검색 → 코스 추가용. 도시명을 쿼리에 붙여 옆 도시 혼입 방지 + 리뷰순 정렬
-  const searchSpotsForCourse = async () => {
-    const q = spotSearchQuery.trim()
-    if (!q || !selectedCity) return
-    setSpotSearchLoading(true)
-    try {
-      const langParam = lang === 'zh' ? 'zh-CN' : lang
-      const cityKey = selectedCity._koName || selectedCity.name
-      const cityNameEn = (CITY_I18N[cityKey] && CITY_I18N[cityKey][0]) || getCityName(cityKey)   // 도시명 영어로 (검색 정확도)
-      const base = `&lat=${selectedCity.lat}&lng=${selectedCity.lng}&language=${langParam}`
-      // 합집합 검색: "도시명 관광지명"(도시 내 정확도↑) + "관광지명"(단독) — 페트라처럼 거점도시≠관광지 위치인 경우 후자로 잡힘
-      const queries = [`${cityNameEn} ${q}`.trim(), q]
-      const arrs = await Promise.all(queries.map(query =>
-        fetch(`/api/places?query=${encodeURIComponent(query)}${base}`).then(r => r.json()).then(d => d.results || []).catch(() => [])))
-      const seen = new Set(), merged = []
-      for (const a of arrs) for (const p of a) if (p.place_id && !seen.has(p.place_id)) { seen.add(p.place_id); merged.push(p) }
-      const sorted = merged
-        .filter(p => p.user_ratings_total)
-        .sort((a, b) => (b.user_ratings_total || 0) - (a.user_ratings_total || 0))  // 리뷰순
-        .slice(0, 8)
-      setSpotSearchResults(sorted)
-    } catch { setSpotSearchResults([]) }
-    finally { setSpotSearchLoading(false) }
-  }
-
   // 검색한 장소를 추천 관광지 목록에 영구 추가 (필터가 놓친 명소 수동 구제, 캐시 삭제에도 생존)
   const addSpotToHotspots = async (r) => {
     if (!r?.place_id || !selectedCity) return
@@ -3165,52 +2832,6 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
     try { localStorage.setItem(`hotspots_${fsKey}`, JSON.stringify(merged)) } catch {}
     try { await setCityCache(fsKey, { hotspots: merged, manualHotspots: nextManual }) } catch (e) { console.error('[수동추가] 저장 실패:', e?.message || e) }
   }
-  const searchHotelsForCourse = async () => {
-    const q = hotelSearchQuery.trim()
-    if (!q || !selectedCity) return
-    setHotelSearchLoading(true)
-    try {
-      const langParam = lang === 'zh' ? 'zh-CN' : lang
-      const cityKey = selectedCity._koName || selectedCity.name
-      const cityNameEn = (CITY_I18N[cityKey] && CITY_I18N[cityKey][0]) || getCityName(cityKey)
-      const r = await fetch(`/api/places?query=${encodeURIComponent(cityNameEn + ' ' + q)}&lat=${selectedCity.lat}&lng=${selectedCity.lng}&language=${langParam}`)
-      const d = await r.json()
-      const sorted = (d.results || []).filter(p => p.user_ratings_total).sort((a, b) => (b.user_ratings_total || 0) - (a.user_ratings_total || 0)).slice(0, 8)
-      setHotelSearchResults(sorted)
-    } catch { setHotelSearchResults([]) }
-    finally { setHotelSearchLoading(false) }
-  }
-  // 최근 숙소 기록에 추가 (place_id 중복 제거, 최근 앞, 최대 8개)
-  const pushRecentHotel = (hotel) => {
-    const next = [hotel, ...recentHotels.filter(h => h.place_id !== hotel.place_id)].slice(0, 8)
-    setRecentHotels(next); localStorage.setItem('atlas_recent_hotels', JSON.stringify(next))
-  }
-  const removeRecentHotel = (hotel) => {
-    const next = recentHotels.filter(h => h.place_id !== hotel.place_id)
-    setRecentHotels(next); localStorage.setItem('atlas_recent_hotels', JSON.stringify(next))
-  }
-  // 검색 결과(place)를 Day 숙소로 설정 (place=null이면 삭제)
-  const setDayHotel = (dayIdx, place) => {
-    const cityKey = selectedCity?._koName || selectedCity?.name || ''
-    const hotel = place ? {
-      name: place.name, displayName: place.name,
-      cityName: cityKey, cityDisplayName: getCityName(cityKey),
-      place_id: place.place_id,
-      lat: place.geometry?.location?.lat, lng: place.geometry?.location?.lng,
-      vicinity: place.vicinity || place.formatted_address || '',
-      rating: place.rating ?? null
-    } : null
-    saveCourseDays(courseDays.map((d, i) => i === dayIdx ? { ...d, hotel } : d))
-    if (hotel) pushRecentHotel(hotel)
-    setHotelSearchDayIdx(null); setHotelSearchQuery(''); setHotelSearchResults([])
-  }
-  // 최근 기록의 숙소를 Day에 바로 적용 (검색 없이)
-  const applyRecentHotel = (dayIdx, hotel) => {
-    saveCourseDays(courseDays.map((d, i) => i === dayIdx ? { ...d, hotel } : d))
-    pushRecentHotel(hotel)
-    setHotelSearchDayIdx(null); setHotelSearchQuery(''); setHotelSearchResults([])
-  }
-
   const fetchCityDescription = async (cityKey, countryEn, lng) => {
     const cacheKey = `atlas_citydesc_${cityKey}_${lng}`
     // 1) localStorage (같은 기기 재방문)
@@ -4462,56 +4083,6 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                       {/* 추천 관광지 목록 */}
                       {activeTab==='hotspots' && (
                         <div style={{display:'flex',flexDirection:'column',gap:10}}>
-                          {/* 장소 검색 → 코스 추가 */}
-                          <div style={{display:'flex',flexDirection:'column',gap:8}}>
-                            <div style={{display:'flex',gap:6}}>
-                              <input value={spotSearchQuery} onChange={e=>setSpotSearchQuery(e.target.value)}
-                                onKeyDown={e=>{if(e.key==='Enter')searchSpotsForCourse()}}
-                                placeholder={lang==='ko'?'장소 검색해서 코스에 추가':lang==='ja'?'場所を検索してコースに追加':lang==='zh'?'搜索地点添加到行程':'Search a place to add'}
-                                style={{flex:1,minWidth:0,padding:'9px 12px',borderRadius:9,border:'1px solid #e0d9d0',fontSize:12.5,outline:'none',background:'#faf7f3',color:'#1a1714'}}/>
-                              <button onClick={searchSpotsForCourse}
-                                style={{padding:'0 14px',borderRadius:9,border:'none',background:'#c8856a',color:'white',fontSize:12.5,fontWeight:600,cursor:'pointer',flexShrink:0}}>
-                                {lang==='ko'?'검색':lang==='ja'?'検索':lang==='zh'?'搜索':'Search'}</button>
-                              {(spotSearchResults.length>0 || spotSearchQuery) && (
-                                <button onClick={()=>{setSpotSearchQuery('');setSpotSearchResults([])}}
-                                  style={{padding:'0 12px',borderRadius:9,border:'1px solid #e0d9d0',background:'#f5f0ea',color:'#9a8070',fontSize:13,cursor:'pointer',flexShrink:0}}
-                                  title={lang==='ko'?'닫기':'Close'}>✕</button>
-                              )}
-                            </div>
-                            {spotSearchLoading && (
-                              <div style={{display:'flex',justifyContent:'center',padding:14}}>
-                                <div style={{width:22,height:22,borderRadius:'50%',border:'2px solid #e0d9d0',borderTopColor:'#c8856a',animation:'spin .7s linear infinite'}}/>
-                              </div>
-                            )}
-                            {!spotSearchLoading && spotSearchResults.length>0 && (
-                              <div style={{display:'flex',flexDirection:'column',gap:8,paddingBottom:10,borderBottom:'1px solid #ede8e0'}}>
-                                {spotSearchResults.map((r,i)=>(
-                                  <a key={i} href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r.name)}&query_place_id=${r.place_id||''}`}
-                                    target="_blank" rel="noopener noreferrer"
-                                    style={{textDecoration:'none',display:'flex',gap:10,padding:8,alignItems:'center',background:'#faf7f3',border:'1px solid #ede8e0',borderRadius:10,cursor:'pointer'}}>
-                                    {false ? (
-                                      <img src={`https://maps.googleapis.com/maps/api/place/photo?maxwidth=160&photo_reference=${r.photos[0].photo_reference}&key=${import.meta.env.VITE_GOOGLE_API_KEY}`}
-                                        alt={spotName(r)} style={{width:54,height:54,borderRadius:8,objectFit:'cover',flexShrink:0}}/>
-                                    ) : (
-                                      <div style={{width:54,height:54,borderRadius:8,background:'#f0e9e1',flexShrink:0}}/>
-                                    )}
-                                    <div style={{flex:1,minWidth:0}}>
-                                      <div style={{fontSize:12.5,fontWeight:700,color:'#1a1714',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{spotName(r)}</div>
-                                      {r.rating && <div style={{fontSize:11,color:'#c8a870',fontWeight:600,marginTop:2}}>★ {r.rating}{r.user_ratings_total?` (${r.user_ratings_total.toLocaleString()})`:''}</div>}
-                                      {spotAddr(r) && <div style={{fontSize:9.5,color:'#b0a89e',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',marginTop:2}}>{spotAddr(r)}</div>}
-                                    </div>
-                                    <button onClick={e=>{e.preventDefault();e.stopPropagation();addSpotToHotspots(r)}}
-                                      style={{background:hotspots.some(h=>h.place_id===r.place_id)?'#7a9a6a':'#f5f0ea',border:hotspots.some(h=>h.place_id===r.place_id)?'none':'1px solid #e0d9d0',color:hotspots.some(h=>h.place_id===r.place_id)?'white':'#9a8070',height:30,padding:'0 9px',borderRadius:7,cursor:'pointer',fontSize:11,fontWeight:600,flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center',whiteSpace:'nowrap'}}
-                                      title={lang==='ko'?'추천 목록에 추가':'Add to recommended list'}>{hotspots.some(h=>h.place_id===r.place_id)?'✓ 목록':'＋ 목록'}</button>
-                                    <button onClick={e=>{e.preventDefault();e.stopPropagation();addToCourse({source:'hotspot',name:r.name,displayName:r.name,cityName:selectedCity?._koName||selectedCity?.name,cityDisplayName:getCityName(selectedCity?._koName||selectedCity?.name),rating:r.rating,place_id:r.place_id,vicinity:r.vicinity||r.formatted_address,lat:r.geometry?.location?.lat??selectedCity?.lat,lng:r.geometry?.location?.lng??selectedCity?.lng,emoji:'📍',photo_ref:r.photos?.[0]?.photo_reference||null})}}
-                                      style={{background:isInCourse(r.name,'hotspot')?'#c8856a':'#f5f0ea',border:isInCourse(r.name,'hotspot')?'none':'1px solid #e0d9d0',color:isInCourse(r.name,'hotspot')?'white':'#c8b8a8',width:30,height:30,borderRadius:7,cursor:'pointer',fontSize:14,flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center'}}
-                                      title={t("courseAddToTrip")}>{isInCourse(r.name,'hotspot')?'✓':'＋'}</button>
-                                  </a>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                          {/* 추천 관광지 목록 */}
                           {loadingPlaces ? (
                           <div style={{display:'flex',alignItems:'center',justifyContent:'center',padding:50}}>
                             <div style={{width:28,height:28,borderRadius:'50%',border:'2px solid #e0d9d0',borderTopColor:'#c8856a',animation:'spin .7s linear infinite'}}/>
@@ -4956,7 +4527,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                 <button
                   onClick={()=>{if(confirm(lang==='ko'?'현재 코스를 삭제할까요?':lang==='ja'?'現在のコースを削除しますか？':lang==='zh'?'删除当前行程？':'Delete current course?')){
                     if(loadedCourseId)deleteSavedCourse(loadedCourseId);
-                    saveCourse([]);saveCourseDays([]);setRouteCache({});setLoadedCourseId(null);
+                    saveCourse([]);saveCourseDays([]);setLoadedCourseId(null);
                     setShowCoursePlanner(false);closePanel()
                   }}}
                   style={{padding:'5px 10px',borderRadius:6,border:'1px solid #e0d9d0',background:'none',fontSize:11,fontWeight:500,color:'#1a1714',cursor:'pointer',transition:'all .15s'}}
@@ -5037,81 +4608,6 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
 
           {/* Day 내용 */}
           <div ref={scrollAreaRef} onDragOver={handleDragAutoScroll} onDrop={stopDragAutoScroll} style={{flex:1,overflowY:'auto',minHeight:0,padding:'16px 20px'}}>
-            {/* 숙소 설정 (Day별, 선택적) — 설정 시 출발·도착이 숙소로 고정 */}
-            {(() => {
-              const day = courseDays[activeDayTab]
-              const hotel = day?.hotel
-              const searching = hotelSearchDayIdx === activeDayTab
-              if (courseCompact) return null
-              return (
-                <div style={{marginBottom:14,padding:'11px 13px',background:'#f5efe8',borderRadius:11,border:'1px solid #ece4d8'}}>
-                  <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8}}>
-                    <span style={{fontSize:11,fontWeight:700,color:'#8a7a68',letterSpacing:'.3px'}}>{lang==='ko'?'숙소':lang==='ja'?'宿泊':lang==='zh'?'住宿':'Stay'}</span>
-                    {hotel ? (
-                      <div style={{display:'flex',gap:6}}>
-                        <button onClick={()=>{setHotelSearchDayIdx(searching?null:activeDayTab);setHotelSearchQuery('');setHotelSearchResults([])}} style={{fontSize:10,fontWeight:600,padding:'4px 9px',background:'#fff',border:'1px solid #e0d9d0',borderRadius:6,color:'#8a7a68',cursor:'pointer'}}>{lang==='ko'?'변경':lang==='ja'?'変更':lang==='zh'?'更改':'Change'}</button>
-                        <button onClick={()=>setDayHotel(activeDayTab,null)} style={{fontSize:10,fontWeight:600,padding:'4px 9px',background:'#fff',border:'1px solid #e8d0d0',borderRadius:6,color:'#bd6b6b',cursor:'pointer'}}>{lang==='ko'?'삭제':lang==='ja'?'削除':lang==='zh'?'删除':'Remove'}</button>
-                      </div>
-                    ) : (
-                      <button onClick={()=>{setHotelSearchDayIdx(searching?null:activeDayTab);setHotelSearchQuery('');setHotelSearchResults([])}} style={{fontSize:11,fontWeight:700,padding:'5px 11px',background:searching?'#fff':'#c8856a',border:searching?'1px solid #e0d9d0':'none',borderRadius:7,color:searching?'#8a7a68':'#fff',cursor:'pointer'}}>{searching?(lang==='ko'?'닫기':'Close'):(lang==='ko'?'숙소 설정':lang==='ja'?'設定':lang==='zh'?'设置':'Set')}</button>
-                    )}
-                  </div>
-                  {hotel && !searching && (
-                    <div style={{marginTop:7}}>
-                      <div style={{fontSize:13.5,fontWeight:700,color:'#1a1714',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{hotel.displayName||hotel.name}</div>
-                      {(() => {
-                        const its = (day.items||[]).filter(it=>it&&(it.name||it.place_id))
-                        if (its.length===0) return null
-                        const toFirst = routeCache[getRouteKey(hotel, its[0], courseTransport)]
-                        const fromLast = routeCache[getRouteKey(its[its.length-1], hotel, courseTransport)]
-                        if (!toFirst?.duration && !fromLast?.duration) return null
-                        return (
-                          <div style={{marginTop:6,display:'flex',flexDirection:'column',gap:3}}>
-                            {toFirst?.duration && <div style={{fontSize:10.5,color:'#9a8c7c',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{lang==='ko'?'숙소':lang==='ja'?'宿泊':lang==='zh'?'住宿':'Stay'} → {getCourseItemName(its[0])} · {toFirst.duration}</div>}
-                            {fromLast?.duration && <div style={{fontSize:10.5,color:'#9a8c7c',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{getCourseItemName(its[its.length-1])} → {lang==='ko'?'숙소':lang==='ja'?'宿泊':lang==='zh'?'住宿':'Stay'} · {fromLast.duration}</div>}
-                          </div>
-                        )
-                      })()}
-                    </div>
-                  )}
-                  {searching && (
-                    <div style={{marginTop:9}}>
-                      {recentHotels.length>0 && (
-                        <div style={{marginBottom:9}}>
-                          <div style={{fontSize:10,color:'#a89a88',fontWeight:600,marginBottom:5}}>{lang==='ko'?'최근 숙소':lang==='ja'?'最近の宿泊':lang==='zh'?'最近住宿':'Recent'}</div>
-                          <div style={{display:'flex',gap:5,flexWrap:'wrap'}}>
-                            {recentHotels.map((h,i)=>(
-                              <div key={i} style={{display:'inline-flex',alignItems:'center',background:'#fff',border:'1px solid #e0d9d0',borderRadius:15,overflow:'hidden'}}>
-                                <span onClick={()=>applyRecentHotel(activeDayTab,h)} style={{fontSize:11,fontWeight:600,padding:'5px 4px 5px 11px',color:'#1a1714',cursor:'pointer',maxWidth:150,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{h.displayName||h.name}</span>
-                                <span onClick={()=>removeRecentHotel(h)} style={{fontSize:13,color:'#b0a89e',cursor:'pointer',padding:'4px 9px 4px 3px',lineHeight:1}}>×</span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                      <div style={{display:'flex',gap:6}}>
-                        <input value={hotelSearchQuery} onChange={e=>setHotelSearchQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')searchHotelsForCourse()}}
-                          placeholder={selectedCity?(lang==='ko'?'숙소 이름 검색':'Search stay name'):(lang==='ko'?'도시를 먼저 선택하세요':'Select a city first')}
-                          disabled={!selectedCity}
-                          style={{flex:1,minWidth:0,padding:'9px 11px',fontSize:12,border:'1px solid #e0d9d0',borderRadius:8,outline:'none',background:selectedCity?'#fff':'#f0ece6',color:'#1a1714'}}/>
-                        <button onClick={searchHotelsForCourse} disabled={!selectedCity} style={{padding:'9px 13px',fontSize:12,fontWeight:700,background:selectedCity?'#c8856a':'#d8cfc4',color:'#fff',border:'none',borderRadius:8,cursor:selectedCity?'pointer':'default',flexShrink:0}}>{lang==='ko'?'검색':'Go'}</button>
-                      </div>
-                      {hotelSearchLoading && <div style={{fontSize:11,color:'#b0a89e',marginTop:7}}>{lang==='ko'?'검색 중…':'Searching…'}</div>}
-                      {!hotelSearchLoading && hotelSearchResults.length>0 && (
-                        <div style={{display:'flex',flexDirection:'column',gap:4,marginTop:7,maxHeight:170,overflowY:'auto'}}>
-                          {hotelSearchResults.map((p,i)=>(
-                            <button key={i} onClick={()=>setDayHotel(activeDayTab,p)} style={{textAlign:'left',padding:'8px 11px',fontSize:12,background:'#fff',border:'1px solid #e8dcd0',borderRadius:8,cursor:'pointer'}}>
-                              <div style={{fontWeight:700,color:'#1a1714'}}>{p.name}</div>
-                              {(p.vicinity||p.formatted_address) && <div style={{fontSize:10,color:'#9a8c7c',marginTop:2,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{p.vicinity||p.formatted_address}</div>}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )
-            })()}
             {(() => {
               const day = courseDays[activeDayTab]
               if (!day) return null
@@ -5123,15 +4619,6 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                   <span style={{fontSize:11,color:'#d8cfc4'}}>{t('courseEmptyDesc')}</span>
                 </div>
               )
-              const seqT = courseSeq(day)
-              let totalSec = 0
-              for (let i = 0; i < seqT.length - 1; i++) {
-                const rk = getRouteKey(seqT[i], seqT[i+1], courseTransport)
-                if (routeCache[rk]?.durationSec) totalSec += routeCache[rk].durationSec
-              }
-              const totalMin = Math.round(totalSec / 60)
-              const totalHr = Math.floor(totalMin / 60)
-              const totalMinRem = totalMin % 60
               return (
                 <>
                   {/* Day 요약 */}
@@ -5142,8 +4629,6 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                       <span style={{fontSize:11,color:'#1a1714',fontWeight:600}}>{items.length}{t('coursePlace')}</span>
                     </div>
                     <div style={{display:'flex',alignItems:'center',gap:8}}>
-                      {totalMin > 0 && <span style={{fontSize:11,color:'#374151',fontWeight:500}}>{totalHr > 0 ? `${totalHr}${t('courseHour')} ${totalMinRem}${t('courseMin')}` : `${totalMin}${t('courseMin')}`}</span>}
-                      {loadingRoutes && <div style={{width:12,height:12,borderRadius:'50%',border:'1.5px solid #e0d9d0',borderTopColor:'#c8856a',animation:'spin .7s linear infinite'}}/>}
                       {items.length >= 2 && (
                         <button onClick={()=>optimizeDay(activeDayTab)}
                           title={lang==='ko'?'동선 최적화':'Optimize route'}
@@ -5172,8 +4657,6 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                   )}
                   {/* 장소 리스트 */}
                   {items.map((item, idx) => {
-                    const rk = idx < items.length - 1 ? getRouteKey(items[idx], items[idx+1], courseTransport) : null
-                    const route = rk ? routeCache[rk] : null
                     return (
                       <div key={item.name+'-'+idx}>
                         <div
@@ -5236,20 +4719,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                             onMouseLeave={e=>{e.currentTarget.style.color='#1a1714'}}>×</button>
                         </div>
 
-                        {/* 경로 */}
-                        {idx < items.length - 1 && (
-                          <div style={{display:'flex',alignItems:'center',gap:6,padding:'5px 0 5px 34px'}}>
-                            {route ? (
-                              <span style={{fontSize:10,color:'#1a1714',fontWeight:600}}>
-                                — {route.noRoute ? (({ko:'상단의 상세 길찾기를 이용하세요.',en:'Use the detailed directions above.',ja:'上部の詳細ルート検索をご利用ください。',zh:'请使用上方的详细路线查询。'})[lang]||'상단의 상세 길찾기를 이용하세요.') : `${route.duration} · ${route.distance}`}
-                              </span>
-                            ) : loadingRoutes ? (
-                              <div style={{width:10,height:10,borderRadius:'50%',border:'1.5px solid #e0d9d0',borderTopColor:'#c8856a',animation:'spin .7s linear infinite'}}/>
-                            ) : (
-                              <span style={{fontSize:10,color:'#d8cfc4'}}>{t('courseCalc')}</span>
-                            )}
-                          </div>
-                        )}
+                        {idx < items.length - 1 && <div style={{height:8}}/>}
                       </div>
                     )
                   })}
@@ -5260,7 +4730,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
 
           {/* 푸터 — AI/수동 모두 저장 버튼으로 저장 (AI는 courseSource='ai'로 저장됨) */}
           <div style={{padding:'14px 20px',borderTop:'1px solid #e8e2da',flexShrink:0,display:'flex',gap:6}}>
-              <button onClick={()=>{const s=saveCourseToList(courseSource);if(s){alert(t('courseSaved'));saveCourse([]);saveCourseDays([]);setRouteCache({});setCourseSource('manual');setLoadedCourseId(null)}setShowCoursePlanner(false)}}
+              <button onClick={()=>{const s=saveCourseToList(courseSource);if(s){alert(t('courseSaved'));saveCourse([]);saveCourseDays([]);setCourseSource('manual');setLoadedCourseId(null)}setShowCoursePlanner(false)}}
                 style={{flex:1,padding:'11px',background:'#c8856a',border:'none',borderRadius:8,fontSize:12,fontWeight:700,color:'#fff',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',gap:6,transition:'all .15s'}}
                 onMouseEnter={e=>e.currentTarget.style.background='#b8745a'}
                 onMouseLeave={e=>e.currentTarget.style.background='#c8856a'}>
