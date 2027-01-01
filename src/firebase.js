@@ -672,12 +672,6 @@ const stripUndefined = (v) => {
   return v === undefined ? undefined : v
 }
 
-export const setCityCache = async (key, data) => {
-  try {
-    await setDoc(cityCacheRef(key), { ...stripUndefined(data), updatedAt: Date.now() }, { merge: true })
-  } catch (e) { console.error('[setCityCache] 저장 실패:', key, e?.message || e) }
-}
-
 // ── 관광지 데이터 아카이브: countries/{국가}/cities/{도시}/attractions/{place_id} ──
 // 추출 JSON을 계층 구조로 Firestore에 업로드. 도시 문서엔 소개글·음식문화, 관광지 문서엔 이름·좌표·place_id·photos
 // extractData 형식: { "도시명": { country, desc, food, attractions:[{name,lat,lng,place_id,types}] } }

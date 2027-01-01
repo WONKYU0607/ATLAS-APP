@@ -62,7 +62,7 @@ const guessCountryFromLocale = () => {
 }
 import { useVisa, visaText } from './visa'
 import { loadPlaceNames, placeName, placeAddr } from './placeNames'
-import { onAuth, loginEmail, signupEmail, loginGoogle, logout, loadUserData, saveUserData, updateUserProfile, shareCourse, loadSharedCourses, deleteSharedCourse, uploadPhoto, addComment, deleteComment, createJournal, loadJournals, updateJournal, deleteJournal, toggleJournalLike, addJournalComment, deleteJournalComment, uploadJournalPhoto, getCityCache, setCityCache, getAttractionPhotos, getCityAttractionPhotos, getExcludedAttractions, getCityDoc } from './firebase'
+import { onAuth, loginEmail, signupEmail, loginGoogle, logout, loadUserData, saveUserData, updateUserProfile, shareCourse, loadSharedCourses, deleteSharedCourse, uploadPhoto, addComment, deleteComment, createJournal, loadJournals, updateJournal, deleteJournal, toggleJournalLike, addJournalComment, deleteJournalComment, uploadJournalPhoto, getCityCache, getAttractionPhotos, getCityAttractionPhotos, getExcludedAttractions, getCityDoc } from './firebase'
 
 
 // ── 나라 패널의 비자 칸: 홈 국가(없으면 폰 지역) 여권 기준. 확인된 정보가 없으면 아무것도 안 그린다 ──
@@ -177,7 +177,7 @@ function App() {
   const [galleryView, setGalleryView] = useState(null)  // { photos:[{url,path}], idx, placeId, country, city } 큰 갤러리 팝업
   const [excludedIds, setExcludedIds] = useState(new Set())  // 추천 제외 place_id
   const [loadingPlaces, setLoadingPlaces] = useState(false)
-  const [foodCulture, setFoodCulture] = useState(null) // AI 생성 음식문화 데이터
+  const [foodCulture, setFoodCulture] = useState(null) // 음식 글
   const [loadingFoodCulture, setLoadingFoodCulture] = useState(false)
 
   // API 사용량 추적 및 제한
@@ -186,7 +186,7 @@ function App() {
   const [cityData, setCityData] = useState(null)
   const [loading, setLoading] = useState(false)
   const [selectedSpot, setSelectedSpot] = useState(null)
-  const [descFailed, setDescFailed] = useState(false) // 소개글 AI 생성 최종 실패 시 재시도 버튼 표시용
+  const [descFailed, setDescFailed] = useState(false) // 소개글을 못 읽었을 때 재시도 버튼 표시용
   const [searchQuery, setSearchQuery] = useState('')
   const [showDrop, setShowDrop] = useState(false)
   const hoveredCountryRef = useRef(null)  // hover 하이라이트: state 대신 ref (effect 재실행 없이 색만 갱신 → 드래그 렉 방지)
@@ -1562,7 +1562,7 @@ function App() {
       setSidePanel(null)
       setFoodCulture(null)
       setActiveTab('hotspots')   // 새 도시 진입 시 항상 추천 관광지부터
-      prefetchFoodCulture(selectedCity)   // 음식문화 미리 생성(백그라운드) → 탭 누를 때 즉시
+      prefetchFoodCulture(selectedCity)   // 음식 글 미리 읽기(백그라운드) → 탭 누를 때 즉시
     } else {
       setHotspots([])
       setActiveTab('hotspots')
@@ -2455,8 +2455,7 @@ function App() {
     }
   }
 
-  // 음식 문화 AI 생성 (localStorage 캐싱)
-  // 저장된 음식 글 찾기 (AI 호출 없음): 추출 데이터(한국어 food / 영어 foodEn) → 기기 저장소 → 공용 캐시
+  // 저장된 음식 글 찾기: 추출 데이터(한국어 food / 영어 foodEn) → 기기 저장소 → 공용 캐시
   // 추출 데이터를 먼저 봐야 서버에서 바로잡은 글이 예전에 그 도시를 연 기기에도 나온다
   // 영어 화면에서는 한국어가 든 글을 쓰지 않는다 (예전에 영어 화면이 추출 데이터의 한국어 글을 기기 저장소 _en 칸에 넣어 둔 것 포함)
   const readFoodCache = async (city) => {
@@ -2480,84 +2479,15 @@ function App() {
     } catch {}
     return null
   }
-  const fetchFoodCulture = async (city, returnOnly = false) => {
-    const cityKey = city._koName || city.name
-    const cacheKey = `foodCulture3_${cityKey}_${lang}`
-    const hit = await readFoodCache(city)
-    if (hit) { if (returnOnly) return hit; setFoodCulture(hit); return }
-    const fsKey = `${cityKey}_${lang}`
-
-    if (!returnOnly) { setLoadingFoodCulture(true); setFoodCulture(null) }
-    const cityName = getCityName(cityKey) || city.name
-    const countryName = city.countryEn || 'its country'
-    const langName = lang === 'ko' ? '한국어' : lang === 'ja' ? '日本語' : lang === 'zh' ? '中文' : 'English'
-    const prompt = `You are a travel food culture curator. Introduce the authentic food culture of "${cityName}" in ${countryName}.
-CRITICAL: The dishes MUST be genuinely from ${countryName} / the "${cityName}" region. Do NOT invent or fabricate dishes, and do NOT substitute food from other countries — especially do NOT use ${langName}-speaking countries' cuisine unless "${cityName}" is actually located there. If you are unsure about "${cityName}" specifically, describe the broader authentic cuisine of ${countryName} rather than making something up.
-Pick 3-4 representative dishes. For each, provide: name, a 2-3 sentence description covering its origin/history, why it developed in this region, and its taste/characteristics. Do NOT include any prices.
-Exclude specific restaurant names or locations — focus on the food itself.
-Respond ONLY with valid JSON (no markdown, no code fences) in this exact format:
-{"intro":"1-2 sentence overview of the city's food culture","dishes":[{"name":"dish name","desc":"origin, history, why developed, taste"}]}
-Write all descriptive text in ${langName}, but keep the food authentic to ${countryName}.`
-
-    try {
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt })
-      })
-      const data = await res.json()
-      const txt = (data.text || '').trim().replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim()
-      let parsed
-      try {
-        parsed = JSON.parse(txt)
-      } catch (pe) {
-        // 잘린 JSON 복구 시도: 마지막 완성된 dish까지만 살려서 파싱
-        console.warn('[FoodCulture] 원본 응답 길이:', (data.text||'').length, '| 원문:', data.text)
-        const repaired = txt.replace(/,\s*\{[^}]*$/, '').replace(/\]?\s*\}?\s*$/, '') + ']}'
-        parsed = JSON.parse(repaired)
-        console.warn('[FoodCulture] 잘린 JSON 복구 성공')
-      }
-      try { localStorage.setItem(cacheKey, JSON.stringify(parsed)) } catch {}
-      setCityCache(fsKey, { food: parsed })
-      if (returnOnly) return parsed
-      setFoodCulture(parsed)
-    } catch (e) {
-      console.error('Food culture fetch error:', e)
-      setFoodCulture({ error: true })
-    } finally {
-      setLoadingFoodCulture(false)
-    }
+  // 음식 탭을 누르면 저장된 글을 보여 줌. 없거나 못 읽으면 '불러오지 못했습니다'와 다시 시도 버튼
+  const fetchFoodCulture = async (city) => {
+    setLoadingFoodCulture(true); setFoodCulture(null)
+    const f = await readFoodCache(city)
+    setFoodCulture(f || { error: true }); setLoadingFoodCulture(false)
   }
 
-  // prefetch: 도시 진입 시 음식문화를 백그라운드로 미리 생성 (캐시에 저장만, UI 상태 안 건드림)
-  const prefetchFoodCulture = async (city) => {
-    if (!city) return
-    const cityKey = city._koName || city.name
-    const cacheKey = `foodCulture3_${cityKey}_${lang}`
-    if (await readFoodCache(city)) return   // 저장된 글(기기·추출 데이터·공용 캐시)이 있으면 AI를 부르지 않음
-    const cityName = getCityName(cityKey) || city.name
-    const countryName = city.countryEn || 'its country'
-    const langName = lang === 'ko' ? '한국어' : lang === 'ja' ? '日本語' : lang === 'zh' ? '中文' : 'English'
-    const prompt = `You are a travel food culture curator. Introduce the authentic food culture of "${cityName}" in ${countryName}.
-CRITICAL: The dishes MUST be genuinely from ${countryName} / the "${cityName}" region. Do NOT invent or fabricate dishes, and do NOT substitute food from other countries — especially do NOT use ${langName}-speaking countries' cuisine unless "${cityName}" is actually located there. If you are unsure about "${cityName}" specifically, describe the broader authentic cuisine of ${countryName} rather than making something up.
-Pick 3-4 representative dishes. For each, provide: name, a 2-3 sentence description covering its origin/history, why it developed in this region, and its taste/characteristics. Do NOT include any prices.
-Exclude specific restaurant names or locations — focus on the food itself.
-Respond ONLY with valid JSON (no markdown, no code fences) in this exact format:
-{"intro":"1-2 sentence overview of the city's food culture","dishes":[{"name":"dish name","desc":"origin, history, why developed, taste"}]}
-Write all descriptive text in ${langName}, but keep the food authentic to ${countryName}.`
-    try {
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt })
-      })
-      const data = await res.json()
-      const txt = (data.text || '').trim().replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim()
-      const parsed = JSON.parse(txt)
-      try { localStorage.setItem(cacheKey, JSON.stringify(parsed)) } catch {}
-      setCityCache(`${cityKey}_${lang}`, { food: parsed })   // 공용 캐시에도 저장 → 다른 기기에서 다시 만들지 않음
-    } catch {}  // prefetch 실패는 조용히 무시 (탭 누를 때 정식 fetch가 재시도)
-  }
+  // 도시에 들어올 때 음식 글을 미리 읽어 둠 (화면은 안 건드림)
+  const prefetchFoodCulture = (city) => { if (city) readFoodCache(city) }
 
   const fetchCityDescription = async (cityKey, countryEn, lng) => {
     const cacheKey = `atlas_citydesc_${cityKey}_${lng}`
@@ -2571,21 +2501,10 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
     // 2) localStorage (같은 기기 재방문)
     try { const c = localStorage.getItem(cacheKey); if (usable(c)) return c; if (c) localStorage.removeItem(cacheKey) } catch {}
     // 3) Firestore 공용 캐시 (다른 사용자가 이미 생성한 것)
-    const fsKey = `${cityKey}_${lng}`
     try {
-      const cached = await getCityCache(fsKey)
+      const cached = await getCityCache(`${cityKey}_${lng}`)
       if (usable(cached?.desc)) { try { localStorage.setItem(cacheKey, cached.desc) } catch {}; return cached.desc }
     } catch {}
-    // 3) Gemini 생성
-    const langName = lng === 'ja' ? '日本語' : lng === 'zh' ? '中文(简体)' : lng === 'en' ? 'English' : '한국어'
-    const prompt = `Write a 2-3 sentence travel introduction for the city "${cityKey}"${countryEn ? ` (${countryEn})` : ''} in ${langName}. Use a natural tone without exaggeration, and highlight what makes the city appealing to travelers. Output ONLY the introduction text — no quotation marks, no title, no extra explanation.`
-    try {
-      const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
-      const data = await res.json()
-      if (data.error) console.warn('[city desc] Gemini error (code', data.code, '):', data.error)
-      const txt = (data.text || '').trim().replace(/^["'「『]+|["'」』]+$/g, '').trim()
-      if (txt) { try { localStorage.setItem(cacheKey, txt) } catch {}; setCityCache(fsKey, { desc: txt }); return txt }
-    } catch (e) { console.error('city description fetch error:', e) }
     return null
   }
   const fetchCityData = async (city) => {
@@ -2594,7 +2513,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
       const cityKey = city._koName || city.name
       const base = {}
       if (!base.weather) base.weather = { temp: '—', condition: '...', icon: '🌤️', humidity: '—' }
-      // 소개글은 AI로 생성 (정적/제네릭 대신) — 캐시 있으면 즉시, 없으면 비워두고 아래서 생성
+      // 소개글: 기기에 있으면 즉시, 없으면 비워두고 아래서 서버 글을 읽음
       let cachedDesc = null
       try { cachedDesc = localStorage.getItem(`atlas_citydesc_${cityKey}_${lang}`) } catch {}
       if (lang !== 'ko' && hasHangul(cachedDesc)) cachedDesc = null   // 영어 화면에 남은 예전 한국어 글은 버리고 다시 읽음
@@ -3354,7 +3273,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                   </div>
                 ) : (
                   <>
-                    {/* 도시 설명 - AI 생성 (언어별), 생성 중이면 로딩 / 실패 시 다시 시도 */}
+                    {/* 도시 설명 (언어별), 읽는 중이면 로딩 / 실패 시 다시 시도 */}
                     {(() => {
                       const desc = cityData.description
                       if (desc) return (
@@ -3474,7 +3393,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                         </div>
                       )}
 
-                      {/* 음식 문화 (AI 생성) */}
+                      {/* 음식 문화 */}
                       {activeTab==='food' && (
                         loadingFoodCulture ? (
                           <div style={{display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',padding:50,gap:14}}>

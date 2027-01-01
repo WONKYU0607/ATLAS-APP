@@ -1,5 +1,6 @@
 // 8번 '준비된 글 올리기': 미리 번역·검토해 둔 영어 글(descEn·foodEn)과 바로잡은 한국어 글(desc·food)을 도시 문서에 씀. AI를 부르지 않음
 // 자료: public/tools-data/city-en.json  { 나라/도시: { h:[고치기 전 지문, 고친 뒤 지문], dh(백업에 음식 글이 없던 곳: 소개글 지문), n: 요리 수, d, f, ko } }
+// new 가 있는 도시는 서버에 글이 없던 곳: 한국어·영어 글을 통째로 새로 넣음
 // 지금 서버의 한국어가 번역할 때 본 글(또는 이미 고친 글)과 같을 때만 쓰고, 다르면 건드리지 않고 알려 준다
 import { srcOf, hashOf, isDone } from './translate'
 import { pool } from './net'
@@ -22,6 +23,14 @@ const same = (a, b) => { const c = (f) => f && JSON.stringify([f.intro || '', f.
 
 // 이 문서에 무엇을 써야 하는지: { state: 'has' | 'todo' | 'changed' | 'missing', fields }
 export function judge(d, c) {
+  if (c.new) {
+    const fields = { desc: c.new.desc, food: c.new.food, descEn: c.d, foodEn: c.f }; fields.enSrc = hashOf(srcOf(fields))
+    if (!d) return { state: 'todo', create: true, old: null, fields: { name: c.new.name, ...fields } }
+    if (!d.desc && !d.food) return { state: 'todo', create: true, old: null, fields }
+    const src = srcOf(d); if (!src || hashOf(src) !== fields.enSrc) return { state: 'changed' }
+    return isDone(d, src) && d.descEn === c.d && same(d.foodEn, c.f) ? { state: 'has' }
+      : { state: 'todo', fields: { descEn: c.d, foodEn: c.f, enSrc: fields.enSrc }, old: { descEn: d.descEn ?? null, foodEn: d.foodEn ?? null, enSrc: d.enSrc ?? null } }
+  }
   if (!d) return { state: 'missing' }
   const src = srcOf(d); if (!src) return { state: 'changed' }
   const known = c.h ? c.h.includes(hashOf(src)) : (!c.dh || c.dh.includes(hashOf({ desc: src.desc }))) && src.food?.dishes.length === c.n
@@ -46,7 +55,7 @@ export async function applyReady(rows, data, io, { size = 4, stop = () => false,
     try {
       const j = judge(await io.get(pathOf(r.k)), data[r.k])
       if (j.state !== 'todo') { after.set(r.k, { k: r.k, ...j }); return }
-      await io.update(pathOf(r.k), j.fields)
+      await (j.create ? io.create : io.update)(pathOf(r.k), j.fields)
       const ok = judge(await io.get(pathOf(r.k)), data[r.k]).state === 'has'
       if (!ok) failed.push(`${r.k}: 다시 읽었더니 다름`)
       after.set(r.k, { ...r, state: ok ? 'done' : 'todo' })

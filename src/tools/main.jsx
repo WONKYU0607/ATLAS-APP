@@ -9,7 +9,6 @@ import { runLocate, locReport, needEnglish } from './locate'
 import { REMOVE, planRemove, applyRemove, FIX, planFix, applyFix } from './remove'
 import { io } from './write'
 import { planFood, applyFood } from './food'
-import { planTr, sampleTr, applyTr, costOf } from './translate'
 import { loadReady, planReady, applyReady } from './ready'
 
 // ?cities=파리,쾰른 을 붙이면 그 도시만 시험한다(전체 결과와 따로 저장)
@@ -44,11 +43,7 @@ const LocText = ({ res }) => <details><summary>다시 볼 곳 전체 (글) {res.
   <pre data-loc-text>{res.rows.map(r => [r.s === 'far' ? '다른 곳' : '못 찾음', r.cities, r.country, r.name, r.en, r.at, r.rev, r.far, r.weak, r.id].join('\t')).join('\n')}</pre></details>
 const RM_STATE = { todo: '앱 목록에 보임', done: '빠짐', missing: '저장된 목록에 없음' }
 const FOOD_STATE = { todo: '서버에 비어 있음', done: '채움', has: '서버에 이미 있음 (건드리지 않음)', missing: '서버 문서 없음' }
-const TR_STATE = { todo: '옮기기 전', done: '옮김', has: '이미 옮김 (건드리지 않음)', missing: '서버 문서 없음' }
 const RD_STATE = { todo: '올리기 전', done: '올림', has: '이미 올라가 있음', changed: '서버 글이 바뀜 (건드리지 않음)', missing: '서버 문서 없음' }
-const usd = (v) => `약 $${v.toFixed(v < 1 ? 3 : 2)}`
-// 사이트의 AI 중계(/api/chat)에 한 번 물음 → { text, usage, error }
-const ask = async (prompt) => { const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) }); return r.json() }
 const FIX_STATE = { todo: '고치기 전', done: '고침', changed: '확인 뒤 바뀜 (건드리지 않음)', missing: '저장된 목록에 없음' }
 const NeedEnText = ({ rows }) => <details><summary>영어 이름이 없는 외국 관광지 (글) {rows.length.toLocaleString()}</summary>
   <pre data-need-en>{rows.map((r, i) => [i + 1, r.name, r.city, r.country, r.at].join('\t')).join('\n')}</pre></details>
@@ -63,7 +58,6 @@ function App() {
   const stop = useRef(false), lock = useRef(null)
   const [user, setUser] = useState(undefined), [rm, setRm] = useState(null), [fx, setFx] = useState(null), [rmMsg, setRmMsg] = useState('')
   const [fd, setFd] = useState(null), [fdMsg, setFdMsg] = useState('')
-  const [tr, setTr] = useState(null), [trMsg, setTrMsg] = useState(''), [trSample, setTrSample] = useState(null), [trProg, setTrProg] = useState(null)
   const [rd, setRd] = useState(null), [rdMsg, setRdMsg] = useState(''), [rdProg, setRdProg] = useState(null)
   useEffect(() => io.onLogin(u => setUser(u || null)), [])
 
@@ -204,8 +198,8 @@ function App() {
       const todo = plan.filter(r => r.state === 'todo'), skip = plan.filter(r => r.state === 'changed' || r.state === 'missing').length
       const tail = skip ? ` 서버 글이 바뀌었거나 문서가 없는 ${skip}곳은 건드리지 않았습니다.` : ''
       if (!todo.length) return say(`올릴 글이 없습니다.${tail}`)
-      if (look) return say(`올릴 수 있는 곳 ${n(todo.length)}곳, 그중 한국어 글도 바로잡는 곳 ${n(todo.filter(r => r.ko).length)}곳. 아직 저장하지 않았습니다.${tail}`)
-      if (!confirm(`${n(todo.length)}곳에 영어 글을 올리고, 그중 ${n(todo.filter(r => r.ko).length)}곳은 한국어 글도 바로잡습니다. AI 비용은 없습니다.\n\n바꾸기 전 글은 파일로 먼저 저장됩니다.`)) return say('취소했습니다.')
+      if (look) return say(`올릴 수 있는 곳 ${n(todo.length)}곳, 그중 한국어 글도 바로잡는 곳 ${n(todo.filter(r => r.ko).length)}곳, 글을 새로 넣는 곳 ${n(todo.filter(r => r.create).length)}곳. 아직 저장하지 않았습니다.${tail}`)
+      if (!confirm(`${n(todo.length)}곳에 영어 글을 올리고, 그중 ${n(todo.filter(r => r.ko).length)}곳은 한국어 글도 바로잡고, ${n(todo.filter(r => r.create).length)}곳은 한국어와 영어 글을 새로 넣습니다. AI 비용은 없습니다.\n\n바꾸기 전 글은 파일로 먼저 저장됩니다.`)) return say('취소했습니다.')
       download([JSON.stringify(Object.fromEntries(todo.map(r => [r.k, r.old])))], `atlas-글-바꾸기전-${day()}.json`)
       say('올리는 중')
       const r = await applyReady(todo, data, io, { stop: () => stop.current, onProgress: (d, t) => setRdProg({ done: d, total: t }) })
@@ -217,40 +211,6 @@ function App() {
         : `${n(done)}곳을 올렸습니다. 다시 읽어 확인했습니다.${tail}`)
     } catch (e) { say('멈췄습니다: ' + (e.message || e)) }
     finally { setRdProg(null) }
-  })
-  // 8번: 서버에 저장된 한국어 소개·음식 글을 영어로 옮겨 descEn·foodEn 칸에 저장
-  const trPlan = async (say) => {
-    say('서버의 소개·음식 글을 읽는 중')
-    const plan = await planTr(io.get, 8, (d, t) => setTrProg({ done: d, total: t }))
-    setTrProg(null); setTr(plan); return plan
-  }
-  const trTest = () => work('trtest', async () => {
-    const say = setTrMsg
-    try {
-      const plan = await trPlan(say)
-      if (!plan.some(r => r.state === 'todo')) return say(`옮길 글이 없습니다. (${plan.length}곳 모두 옮김)`)
-      say('20곳을 시험으로 옮기는 중 (저장 안 함)')
-      const s = await sampleTr(plan, ask, 20)
-      setTrSample(s)
-      say(`시험 ${s.out.length}곳 중 ${s.ok}곳 성공 · 토큰 입력 ${n(s.use.in)} / 출력 ${n(s.use.out)} (호출 ${s.use.calls}번) · 시험 비용 ${usd(costOf(s.use))} · 남은 ${n(s.todo)}곳 전체 어림 ${usd(s.total)}`)
-    } catch (e) { say('멈췄습니다: ' + (e.message || e)) }
-  })
-  const trAll = () => work('trall', async () => {
-    const say = setTrMsg
-    try {
-      const plan = await trPlan(say)
-      const todo = plan.filter(r => r.state === 'todo')
-      if (!todo.length) return say(`옮길 글이 없습니다. (${plan.length}곳 모두 옮김)`)
-      const est = trSample?.per ? `\n\n시험으로 잰 어림 비용: ${usd(trSample.per * todo.length)}` : ''
-      if (!confirm(`${todo.length}곳의 소개·음식 글을 AI(Gemini)로 영어로 옮겨 저장합니다. AI 비용이 듭니다.${est}`)) return say('취소했습니다.')
-      say('옮기는 중')
-      const r = await applyTr(todo, io, ask, { stop: () => stop.current, onProgress: (d, t, u) => setTrProg({ done: d, total: t, use: u }) })
-      setTr(plan.map(x => r.after.find(a => a.country === x.country && a.city === x.city) || x))
-      const done = r.after.filter(x => x.state === 'done').length, left = r.after.filter(x => x.state === 'todo').length
-      const cost = `토큰 입력 ${n(r.use.in)} / 출력 ${n(r.use.out)} · 든 비용 ${usd(costOf(r.use))}`
-      say(stop.current ? `멈췄습니다. ${done}곳 옮김 · ${cost}. 다시 누르면 남은 곳만 합니다.`
-        : r.failed.length || left ? `${done}곳 옮김, 못 한 곳 ${left}곳 · ${cost}. 다시 누르면 못 한 곳만 합니다.${r.failed.length ? ' ' + r.failed.slice(0, 10).join(' / ') : ''}` : `${done}곳을 옮겨 저장했습니다. 다시 읽어 확인했습니다. · ${cost}`)
-    } catch (e) { say('멈췄습니다: ' + (e.message || e)) }
   })
   const Stop = <button className="alt" onClick={() => { stop.current = true; setMsg('지금 하던 것까지만 하고 멈춥니다.') }}>멈추기</button>
   const State = ({ id }) => busy === id || (!busy && msg) ? <div className="state" role="status">{busy === id || !busy ? msg : ''}</div> : null
@@ -334,8 +294,8 @@ function App() {
       {fd && fd.length > 0 && <table><tbody>{fd.map(r => <tr key={r.country + r.city}><td>{r.city}</td><td>{FOOD_STATE[r.state] || ''}</td></tr>)}</tbody></table>}
     </section>
 
-    <section><h2>8. 소개·음식 글 영어로 옮기기</h2>
-      <p>미리 번역하고 검토해 둔 영어 글을 올리고, 틀린 한국어 글도 함께 바로잡습니다. AI를 부르지 않으므로 비용이 없습니다. 서버의 한국어 글이 번역할 때와 달라진 도시는 건드리지 않습니다.</p>
+    <section><h2>8. 소개·음식 글 올리기</h2>
+      <p>미리 번역하고 검토해 둔 영어 글을 올리고, 틀린 한국어 글도 함께 바로잡습니다. 글이 아예 없던 도시에는 한국어와 영어 글을 새로 넣습니다. AI를 부르지 않으므로 비용이 없습니다. 서버의 한국어 글이 번역할 때와 달라진 도시는 건드리지 않습니다.</p>
       <div className="row">{busy === 'ready' ? Stop : <button disabled={!!busy || !user} onClick={() => putReady()}>준비된 글 올리기 (AI 없음)</button>}
         <button className="alt" disabled={!!busy} onClick={() => putReady(true)}>확인만 (저장 안 함)</button>
         <span className="state" style={{ margin: 0 }}>{user === undefined ? '로그인 확인 중' : user ? `로그인: ${user.email || '로그인됨'}` : '로그인 안 됨 — 같은 크롬에서 앱에 로그인한 뒤 이 페이지를 새로 고치세요'}</span></div>
@@ -343,18 +303,6 @@ function App() {
       {rdMsg && <div className="state" role="status" data-ready-msg>{rdMsg}</div>}
       {rd && <Rows rows={Object.keys(RD_STATE).map(s => [RD_STATE[s], n(rd.filter(r => r.state === s).length)])} />}
       {rd && <List title="건드리지 않은 곳" items={rd.filter(r => r.state === 'changed' || r.state === 'missing').map(r => `${r.k} — ${RD_STATE[r.state]}`)} />}
-      <p style={{ marginTop: 20 }}><b>AI로 옮기기</b> — 위에서 올린 뒤에도 남은 글이 있을 때만 쓰세요.</p>
-      <p>서버에 저장된 한국어 도시 소개·음식 글을 AI(Gemini)로 영어로 옮겨 같은 도시 문서에 따로 저장합니다(한국어 글은 그대로). 영어 화면은 이 글을 보여 줍니다. 먼저 시험(20곳, 저장 안 함)으로 비용과 번역을 확인한 뒤 전체를 누르세요. 전체는 AI 비용이 들고, 멈췄다가 다시 누르면 남은 곳만 합니다. 나중에 한국어 글을 고치면 그 도시는 다시 옮길 대상이 됩니다.</p>
-      <div className="row"><button className="alt" disabled={!!busy} onClick={trTest}>시험 20곳 (저장 안 함)</button>
-        {busy === 'trall' ? Stop : <button disabled={!!busy || !user} onClick={trAll}>전체 옮겨 저장</button>}
-        <span className="state" style={{ margin: 0 }}>{user === undefined ? '로그인 확인 중' : user ? `로그인: ${user.email || '로그인됨'}` : '전체는 로그인해야 합니다 — 같은 크롬에서 앱에 로그인한 뒤 새로 고치세요'}</span></div>
-      {trProg && <><Bar done={trProg.done} total={trProg.total} /><div className="state">{n(trProg.done)} / {n(trProg.total)}{trProg.use ? ` · 지금까지 ${usd(costOf(trProg.use))}` : ''}</div></>}
-      {trMsg && <div className="state" role="status">{trMsg}</div>}
-      {tr && <Rows rows={[['옮길 곳', n(tr.filter(r => r.state === 'todo').length)], ['옮긴 곳', n(tr.filter(r => r.state === 'done' || r.state === 'has').length)]]} />}
-      {trSample && <details><summary>시험 결과 {trSample.out.length}곳</summary><pre data-tr-sample>{trSample.out.map(({ r, t, err }) => [`■ ${r.city} (${r.country})`, err ? '실패: ' + err : [
-        r.src.desc && `[소개] ${r.src.desc}\n→ ${t.descEn}`,
-        r.src.food && `[음식] ${r.src.food.intro}\n→ ${t.foodEn.intro}\n` + r.src.food.dishes.map((d, i) => `  - ${d.name} → ${t.foodEn.dishes[i].name}\n    ${t.foodEn.dishes[i].desc}`).join('\n')].filter(Boolean).join('\n')].join('\n')).join('\n\n')}</pre></details>}
-      {tr && tr.some(r => r.state === 'todo' || r.state === 'done') && <details><summary>도시별 상태</summary><table><tbody>{tr.filter(r => r.state !== 'has').map(r => <tr key={r.country + r.city}><td>{r.city}</td><td>{TR_STATE[r.state] || ''}</td></tr>)}</tbody></table></details>}
     </section>
 
     <section><h2>결과 파일</h2>
