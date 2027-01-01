@@ -1,7 +1,7 @@
 // ── Firebase 초기화 + Auth/Firestore/Storage 헬퍼 ──
 import { initializeApp } from 'firebase/app'
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, signOut, onAuthStateChanged, updateProfile } from 'firebase/auth'
-import { getFirestore, doc, getDoc, setDoc, updateDoc, collection, addDoc, getDocs, deleteDoc, query, orderBy, where, limit, startAfter, arrayUnion, arrayRemove, serverTimestamp, increment } from 'firebase/firestore'
+import { getFirestore, doc, getDoc, setDoc, updateDoc, collection, addDoc, getDocs, deleteDoc, query, orderBy, where, limit, arrayUnion, arrayRemove, serverTimestamp, increment } from 'firebase/firestore'
 import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
 
 const firebaseConfig = {
@@ -570,17 +570,22 @@ export const createJournal = async (uid, journalData, userName, userPhoto) => {
   return { id: ref.id, ...data }
 }
 
-// 여행기 리스트 로드
-// opts: { limitN, byUid, after }
-export const loadJournals = async (opts = {}) => {
-  const constraints = []
-  if (opts.byUid) constraints.push(where('uid', '==', opts.byUid))
-  constraints.push(orderBy('createdAt', 'desc'))
-  if (opts.after) constraints.push(startAfter(opts.after))
-  if (opts.limitN) constraints.push(limit(opts.limitN))
-  const q = query(journalsRef, ...constraints)
-  const snap = await getDocs(q)
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }))
+// 여행기 리스트 로드 (최신순): 공개 글 limitN개 + 내 글 전부(비공개 포함)
+// 남의 비공개 글은 서버 규칙이 막으므로, 공개 글과 내 글을 따로 물어 합친다
+export const loadJournals = async ({ limitN = 30, uid = null } = {}) => {
+  const rows = (snap) => snap.docs.map(d => ({ id: d.id, ...d.data() }))
+  const newest = (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
+  const isPublic = where('visibility', '==', 'public')
+  const loadPublic = async () => {
+    try { return rows(await getDocs(query(journalsRef, isPublic, orderBy('createdAt', 'desc'), limit(limitN)))) }
+    catch (e) {
+      if (e?.code !== 'failed-precondition') throw e
+      console.warn('[loadJournals] 색인이 아직 없어 공개 글 전체를 읽음:', e.message)
+      return rows(await getDocs(query(journalsRef, isPublic))).sort(newest).slice(0, limitN)
+    }
+  }
+  const [open, mine] = await Promise.all([loadPublic(), uid ? getDocs(query(journalsRef, where('uid', '==', uid))).then(rows) : []])
+  return [...new Map([...open, ...mine].map(j => [j.id, j])).values()].sort(newest)
 }
 
 // 단일 여행기 로드

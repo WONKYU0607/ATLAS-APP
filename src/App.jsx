@@ -2835,7 +2835,7 @@ function App() {
                     onClick={async()=>{
                       setShowFeed(true);setShowHamburger(false);setFeedSubTab('all');setFeedJournalsLoading(true)
                       try{
-                        const data=await loadJournals({ limitN: 30 })
+                        const data=await loadJournals({ limitN: 30, uid: currentUser?.uid })
                         setFeedJournals(data)
                       }catch(e){console.error('[ATLAS] loadJournals failed:',e)}
                       setFeedJournalsLoading(false)
@@ -4040,7 +4040,7 @@ function App() {
                   setShowJournalEditor(false);setEditingJournal(null)
                   // 피드 새로고침
                   setFeedJournalsLoading(true)
-                  const fresh = await loadJournals({ limitN: 30, ...(feedSubTab==='mine'&&currentUser?{byUid:currentUser.uid}:{}) })
+                  const fresh = await loadJournals({ limitN: 30, uid: currentUser.uid })
                   setFeedJournals(fresh);setFeedJournalsLoading(false)
                 } catch(e) { alert(e.message) }
                 setJournalSaving(false)
