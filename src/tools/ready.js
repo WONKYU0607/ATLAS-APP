@@ -8,15 +8,27 @@ import { pool } from './net'
 const pathOf = (k) => { const i = k.indexOf('/'); return `countries/${k.slice(0, i)}/cities/${k.slice(i + 1)}` }
 export const loadReady = async () => { const r = await fetch('/tools-data/city-en.json', { cache: 'no-store' }); if (!r.ok) throw new Error(`준비된 글을 못 읽음 (HTTP ${r.status})`); return r.json() }
 
+// 현지어 글자(한자·가나·키릴·그리스·태국·아랍 문자 등)는 글에서 뺀다 (2027-01-01 결정): 괄호 안은 현지어가 든 토막만 빼고, 남는 게 없으면 괄호째 뺌
+export const LOCAL = /[\u0370-\u052F\u0530-\u06FF\u0900-\u10FF\u1200-\u139F\u1780-\u17FF\u3005\u3040-\u30FF\u3400-\u9FFF\uF900-\uFAFF]/
+export const noLocal = (t) => !t || !LOCAL.test(t) ? t : t.replace(/\s*\(([^()]*)\)/g, (all, inner) => {
+  if (!LOCAL.test(inner)) return all
+  const keep = inner.split(',').map(x => x.trim()).filter(x => x && !LOCAL.test(x)).join(', ')
+  return keep ? `${/^\s/.test(all) ? ' ' : ''}(${keep})` : ''
+})
+const cleanFood = (f) => ({ ...f, intro: noLocal(f.intro), dishes: f.dishes.map(x => ({ ...x, name: noLocal(x.name), desc: noLocal(x.desc) })) })
+
 // 바로잡은 한국어를 얹은 글. 고칠 칸만 바꾸고 나머지 칸은 그대로 둠
 export function fixKo(d, ko) {
   const out = {}
-  if (!ko) return out
+  ko = ko || {}
   if (ko.d) out.desc = ko.d
   if ((ko.i || ko.x) && d.food?.dishes) out.food = {
     ...d.food, ...(ko.i ? { intro: ko.i } : {}),
     dishes: d.food.dishes.map((x, i) => { const p = ko.x?.[i]; return p ? { ...x, ...(p[0] ? { name: p[0] } : {}), ...(p[1] ? { desc: p[1] } : {}) } : x }),
   }
+  const desc = out.desc ?? d.desc, food = out.food ?? d.food
+  if (typeof desc === 'string' && LOCAL.test(desc)) out.desc = noLocal(desc)
+  if (food?.dishes && LOCAL.test(JSON.stringify(food))) out.food = cleanFood(food)
   return out
 }
 const same = (a, b) => { const c = (f) => f && JSON.stringify([f.intro || '', f.dishes?.map(x => [x.name, x.desc])]); return c(a) === c(b) }
@@ -39,7 +51,8 @@ export function judge(d, c) {
   const en = { ...(c.d ? { descEn: c.d } : {}), ...(c.f ? { foodEn: c.f } : {}) }
   const fields = { ...ko, ...en, enSrc: hashOf(next) }
   const has = hashOf(src) === fields.enSrc && isDone(d, src) && (!c.d || d.descEn === c.d) && (!c.f || same(d.foodEn, c.f))
-  return has ? { state: 'has' } : { state: 'todo', fields, ko: hashOf(src) !== fields.enSrc, old: { desc: d.desc ?? null, food: d.food ?? null, descEn: d.descEn ?? null, foodEn: d.foodEn ?? null, enSrc: d.enSrc ?? null } }
+  const left = LOCAL.test(JSON.stringify([next, en]))   // 괄호 밖에 현지어가 남는 곳
+  return has ? { state: 'has', left } : { left, state: 'todo', fields, ko: hashOf(src) !== fields.enSrc, old: { desc: d.desc ?? null, food: d.food ?? null, descEn: d.descEn ?? null, foodEn: d.foodEn ?? null, enSrc: d.enSrc ?? null } }
 }
 
 export async function planReady(data, get, onProgress = () => {}, size = 8) {

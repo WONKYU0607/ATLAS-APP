@@ -198,7 +198,7 @@ function App() {
       const todo = plan.filter(r => r.state === 'todo'), skip = plan.filter(r => r.state === 'changed' || r.state === 'missing').length
       const tail = skip ? ` 서버 글이 바뀌었거나 문서가 없는 ${skip}곳은 건드리지 않았습니다.` : ''
       if (!todo.length) return say(`올릴 글이 없습니다.${tail}`)
-      if (look) return say(`올릴 수 있는 곳 ${n(todo.length)}곳, 그중 한국어 글도 바로잡는 곳 ${n(todo.filter(r => r.ko).length)}곳, 글을 새로 넣는 곳 ${n(todo.filter(r => r.create).length)}곳. 아직 저장하지 않았습니다.${tail}`)
+      if (look) return say(`올릴 수 있는 곳 ${n(todo.length)}곳, 그중 한국어 글도 바로잡는 곳 ${n(todo.filter(r => r.ko).length)}곳, 글을 새로 넣는 곳 ${n(todo.filter(r => r.create).length)}곳, 현지 글자가 남는 곳 ${n(plan.filter(r => r.left).length)}곳. 아직 저장하지 않았습니다.${tail}`)
       if (!confirm(`${n(todo.length)}곳에 영어 글을 올리고, 그중 ${n(todo.filter(r => r.ko).length)}곳은 한국어 글도 바로잡고, ${n(todo.filter(r => r.create).length)}곳은 한국어와 영어 글을 새로 넣습니다. AI 비용은 없습니다.\n\n바꾸기 전 글은 파일로 먼저 저장됩니다.`)) return say('취소했습니다.')
       download([JSON.stringify(Object.fromEntries(todo.map(r => [r.k, r.old])))], `atlas-글-바꾸기전-${day()}.json`)
       say('올리는 중')
@@ -295,7 +295,7 @@ function App() {
     </section>
 
     <section><h2>8. 소개·음식 글 올리기</h2>
-      <p>미리 번역하고 검토해 둔 영어 글을 올리고, 틀린 한국어 글도 함께 바로잡습니다. 글이 아예 없던 도시에는 한국어와 영어 글을 새로 넣습니다. AI를 부르지 않으므로 비용이 없습니다. 서버의 한국어 글이 번역할 때와 달라진 도시는 건드리지 않습니다.</p>
+      <p>미리 번역하고 검토해 둔 영어 글을 올리고, 틀린 한국어 글도 함께 바로잡습니다. 한자·가나·키릴 문자 같은 현지 글자는 글에서 뺍니다. 글이 아예 없던 도시에는 한국어와 영어 글을 새로 넣습니다. AI를 부르지 않으므로 비용이 없습니다. 서버의 한국어 글이 번역할 때와 달라진 도시는 건드리지 않습니다.</p>
       <div className="row">{busy === 'ready' ? Stop : <button disabled={!!busy || !user} onClick={() => putReady()}>준비된 글 올리기 (AI 없음)</button>}
         <button className="alt" disabled={!!busy} onClick={() => putReady(true)}>확인만 (저장 안 함)</button>
         <span className="state" style={{ margin: 0 }}>{user === undefined ? '로그인 확인 중' : user ? `로그인: ${user.email || '로그인됨'}` : '로그인 안 됨 — 같은 크롬에서 앱에 로그인한 뒤 이 페이지를 새로 고치세요'}</span></div>
@@ -303,6 +303,7 @@ function App() {
       {rdMsg && <div className="state" role="status" data-ready-msg>{rdMsg}</div>}
       {rd && <Rows rows={Object.keys(RD_STATE).map(s => [RD_STATE[s], n(rd.filter(r => r.state === s).length)])} />}
       {rd && <List title="건드리지 않은 곳" items={rd.filter(r => r.state === 'changed' || r.state === 'missing').map(r => `${r.k} — ${RD_STATE[r.state]}`)} />}
+      {rd && <List title="현지 글자가 남는 곳" items={rd.filter(r => r.left).map(r => r.k)} />}
     </section>
 
     <section><h2>결과 파일</h2>
