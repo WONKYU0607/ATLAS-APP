@@ -15,8 +15,6 @@ const ISLAND_LABEL_DATA = ((ISLAND_POLYGONS && ISLAND_POLYGONS.features) || [])
   }))
   .filter(d => d.nameEn && typeof d.lat === 'number' && typeof d.lng === 'number')
 const ISLAND_NAMES = new Set(ISLAND_LABEL_DATA.map(d => d.nameEn))
-// 1회성: 도시를 채우지 않고 라벨만 완료 처리할 36개국 수도 — 일괄 처리 후 이 상수와 버튼을 삭제할 것
-const BULK_DONE = ["아스마라","하르툼","은자메나","니아메","바마코","누악쇼트","평양","프라이아","반줄","비사우","코나크리","프리타운","몬로비아","아비장","와가두구","로메","코토누","말라보","야운데","상투메","방기","주바","지부티시","모가디슈","리브르빌","브라자빌","킨샤사","키갈리","기테가","루안다","루사카","릴롱궤","음바바네","마세루","모로니","빅토리아(세이셸)"]
 // 데이터 없고 클릭 불가한 폴리곤(속령·분쟁지·남극 등) — 라벨 숨김
 // 별도 폴리곤으로 들어 있는 자치령·해외영토 → 누르면 본국 이름·정보로 선택(테두리는 영토+본국 같이), 카메라는 영토에 (Natural Earth NAME 기준)
 // 프랑스령 기아나처럼 본국 폴리곤에 포함된 곳은 원래 본국으로 잡히므로 여기 없음
@@ -64,7 +62,7 @@ const guessCountryFromLocale = () => {
 }
 import { useVisa, visaText } from './visa'
 import { loadPlaceNames, placeName, placeAddr } from './placeNames'
-import { onAuth, loginEmail, signupEmail, loginGoogle, logout, loadUserData, saveUserData, updateUserProfile, shareCourse, loadSharedCourses, deleteSharedCourse, uploadPhoto, addComment, deleteComment, createJournal, loadJournals, updateJournal, deleteJournal, toggleJournalLike, addJournalComment, deleteJournalComment, uploadJournalPhoto, getCityCache, setCityCache, uploadAttractionsArchive, uploadAttractionPhotos, getAttractionPhotos, getCityAttractionPhotos, deleteAttractionPhoto, setAttractionCoverPhoto, searchCommonsPhotos, uploadPhotosFromUrls, getExcludedAttractions, addExcludedAttraction, getCompletedCities, addCompletedCity, addCompletedCities, removeCompletedCity, getCityDoc } from './firebase'
+import { onAuth, loginEmail, signupEmail, loginGoogle, logout, loadUserData, saveUserData, updateUserProfile, shareCourse, loadSharedCourses, deleteSharedCourse, uploadPhoto, addComment, deleteComment, createJournal, loadJournals, updateJournal, deleteJournal, toggleJournalLike, addJournalComment, deleteJournalComment, uploadJournalPhoto, getCityCache, setCityCache, getAttractionPhotos, getCityAttractionPhotos, getExcludedAttractions, getCityDoc } from './firebase'
 
 
 // ── 나라 패널의 비자 칸: 홈 국가(없으면 폰 지역) 여권 기준. 확인된 정보가 없으면 아무것도 안 그린다 ──
@@ -123,10 +121,6 @@ function App() {
   const [showCommunity, setShowCommunity] = useState(false)
   const [communitySearch, setCommunitySearch] = useState('')
   const [communityDayFilter, setCommunityDayFilter] = useState(0)
-  // 추출 도구 상자 접기/펴기 — 접으면 제목 줄만 남아 아래 햄버거 메뉴 등을 가리지 않음(브라우저에 기억)
-  const [extractOpen, setExtractOpen] = useState(() => { try { return localStorage.getItem('atlas_extract_open') !== '0' } catch { return true } })
-  const [extractTick, setExtractTick] = useState(0) // 임시 추출 도구 리렌더용 (추출 끝나면 삭제)
-  const [hotspotDiag, setHotspotDiag] = useState(null) // 관광지 지역명 매칭 진단(배지 표시용)
   const [communityCoursesData, setCommunityCoursesData] = useState([])
   const [communityLoading, setCommunityLoading] = useState(false)
   const [communityExpanded, setCommunityExpanded] = useState(null)
@@ -170,19 +164,8 @@ function App() {
     const [activeTab, setActiveTab] = useState('hotspots')
   const [hotspots, setHotspots] = useState([])
   const [attrPhotos, setAttrPhotos] = useState({})  // { place_id: [{url,path}] } 관광지별 사진 목록
-  const [attrPhotoUploading, setAttrPhotoUploading] = useState('')  // 업로드중인 place_id
   const [galleryView, setGalleryView] = useState(null)  // { photos:[{url,path}], idx, placeId, country, city } 큰 갤러리 팝업
-  const [commonsModal, setCommonsModal] = useState(null)  // { place, results:[], picked:Set, loading, uploading } Commons 사진 후보 선택
-  // 위키 사진 조회 결과는 도시별로 보관한다 — 다른 도시 다녀와도 그대로 남게 (세션 한정, 새로고침하면 사라짐)
-  const [commonsStore, setCommonsStore] = useState({})
-  const [galleryPick, setGalleryPick] = useState({})     // 펼쳐보기에서 고른 사진 {place_id: [fullUrl]}
-  const [gallerySaving, setGallerySaving] = useState('')  // '' | 'ing' | 진행문구
-  const [galleryOpen, setGalleryOpen] = useState(false)
-  const [copiedSpotId, setCopiedSpotId] = useState('')  // 검색어 복사 버튼 피드백용 place_id
-  // 누락 후보: inCity에서 탈락한 것들. 기존 필터는 그대로 두고, 버려지던 목록을 보여주기만 한다
-  const [missed, setMissed] = useState({ key:'', list:null, loading:false, open:false })  // { total, done, cache:{place_id:results} } 도시 일괄 프리로드
   const [excludedIds, setExcludedIds] = useState(new Set())  // 추천 제외 place_id
-  const [completedCities, setCompletedCities] = useState(new Set())  // 작업 완료 도시(라벨 빨간색)
   const [loadingPlaces, setLoadingPlaces] = useState(false)
   const [foodCulture, setFoodCulture] = useState(null) // AI 생성 음식문화 데이터
   const [loadingFoodCulture, setLoadingFoodCulture] = useState(false)
@@ -200,13 +183,6 @@ function App() {
   const [showCountryInfo, setShowCountryInfo] = useState(false)
   const [infoExpanded, setInfoExpanded] = useState(false) // A안: 컴팩트(헤더만) ↔ 전체 펼침
   const [lang, setLang] = useState(() => { try { return normLang(localStorage.getItem('atlas_lang')) } catch { return 'ko' } })
-  const commonsKey = selectedCity ? `${selectedCity._koName || selectedCity.name}_${ATTR_LANG}` : ''
-  const commonsBatch = commonsStore[commonsKey] || null
-  const setCommonsBatch = (v) => setCommonsStore(st => {
-    const cur = st[commonsKey] || null
-    const next = typeof v === 'function' ? v(cur) : v
-    return next ? { ...st, [commonsKey]: next } : st
-  })
 
   const [showLangMenu, setShowLangMenu] = useState(false)
   const [sidePanel, setSidePanel] = useState(null) // 'hotspots' | 'restaurants' | null
@@ -728,7 +704,6 @@ function App() {
   // 추천 제외 관광지 목록 로드 (1회)
   useEffect(() => {
     getExcludedAttractions().then(ids => setExcludedIds(new Set(ids))).catch(() => {})
-    getCompletedCities().then(cs => setCompletedCities(new Set(cs))).catch(() => {})
   }, [])
 
   // 코스 플래너가 닫히거나 선택 도시가 없어지면 책넘기기 상태 해제
@@ -1656,13 +1631,12 @@ function App() {
           el.style.cssText = d.cityGated ? 'pointer-events:none;opacity:0;' : 'pointer-events:none;'  // 게이팅 대상은 숨김으로 시작(깜빡임 방지), 터치 투명 → 회전/줌 안 막힘
           const inner = document.createElement('div')
           inner.className = 'city-label-inner'
-          const _cityDone = completedCities.has(d._koName || d.name)   // 생성 시 완료색 반영 (회전 재등장 시 흰색 잔류 방지)
           inner.style.cssText = `
             transform:translate(-50%,-50%);
             font-family:Pretendard,Inter,system-ui,sans-serif;
             font-size:12px;
             font-weight:700;
-            color:${_cityDone ? '#ef4444' : 'rgba(255,255,255,0.95)'};
+            color:rgba(255,255,255,0.95);
             text-shadow:0 1px 6px rgba(0,0,0,1),0 0 12px rgba(0,0,0,0.9);
             white-space:nowrap;
             user-select:none;
@@ -1679,18 +1653,16 @@ function App() {
           const isIsland = ISLAND_NAMES.has(d.nameEn) || d._type === 'hawaii' || d._type === 'island'
           if (isIsland) {
             // 섬나라 라벨: 터치 투명(pointer-events:none) → 회전/줌 안 막힘. 선택은 폴리곤/추후 onGlobeClick
-            if (d.nameEn) el.dataset.countryen = d.nameEn   // 완료 색칠용 식별자 (paint()가 도시 전부 완료 시 빨강 적용)
+            if (d.nameEn) el.dataset.countryen = d.nameEn   // 색 갱신용 식별자 (paint())
             el.style.cssText = 'pointer-events:none;'
             const inner = document.createElement('div')
             inner.className = 'country-label-inner'
-            const _islCities = d.nameEn === 'Hawaii' ? [{name:'하와이'}] : (COUNTRY_CITIES[d.nameEn] || [])
-            const _islDone = _islCities.length > 0 && _islCities.every(c => completedCities.has(c.name))
             inner.style.cssText = `
               transform:translate(-50%,-50%);
               font-family:Pretendard,Inter,sans-serif;
               font-size:${hasCities ? '13px' : '11px'};
               font-weight:${hasCities ? '700' : '600'};
-              color:${_islDone ? '#ef4444' : (hasCities ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.78)')};
+              color:${hasCities ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.78)'};
               text-shadow:0 1px 4px rgba(0,0,0,1),0 0 10px rgba(0,0,0,0.85);
               white-space:nowrap;
               user-select:none;
@@ -1700,12 +1672,9 @@ function App() {
             inner.textContent = d.name
             el.appendChild(inner)
           } else {
-            if (d.nameEn) el.dataset.countryen = d.nameEn   // 완료 색칠용 식별자
+            if (d.nameEn) el.dataset.countryen = d.nameEn   // 색 갱신용 식별자 (paint())
             el.style.cssText = 'pointer-events:none;'
-            // 생성 시점에 완료 색을 바로 반영 — 회전으로 뒷면 라벨이 앞으로 올 때 paint()가 이미 끝나 흰색으로 남던 버그 방지
-            const _cities = d.nameEn === 'Hawaii' ? [{name:'하와이'}] : (COUNTRY_CITIES[d.nameEn] || [])
-            const _allDone = _cities.length > 0 && _cities.every(c => completedCities.has(c.name))
-            const _initColor = _allDone ? '#ef4444' : (hasCities ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.5)')
+            const _initColor = hasCities ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.5)'
             el.innerHTML = `<div class="country-label-inner" style="
               transform:translate(-50%,-50%);
               font-family:Pretendard,Inter,sans-serif;
@@ -1761,7 +1730,7 @@ function App() {
       })
   }, [countries, selectedCountry])
 
-  // 라벨 색 갱신: 선택=파랑, 작업완료=빨강. 라벨 재생성 없이 스타일만 바꿈(재생성하면 opacity:0 리셋되어 라벨이 사라지므로)
+  // 라벨 색 갱신: 선택=파랑. 라벨 재생성 없이 스타일만 바꿈(재생성하면 opacity:0 리셋되어 라벨이 사라지므로)
   // globe.gl이 라벨 DOM을 비동기로 만들어서, 즉시 1회 + 지연 재실행해야 새로 생긴 라벨까지 칠해짐(국가 진입 직후 도시 라벨 포함)
   useEffect(() => {
     const paint = () => {
@@ -1772,29 +1741,23 @@ function App() {
         if (!inner) return
         const nm = el.dataset.cityname
         const isSel = nm === sel
-        const isDone = completedCities.has(nm)
-        inner.style.color = isSel ? '#2563eb' : isDone ? '#ef4444' : 'rgba(255,255,255,0.95)'
+        inner.style.color = isSel ? '#2563eb' : 'rgba(255,255,255,0.95)'
         inner.style.fontSize = isSel ? '14px' : '12px'
       })
-      // 국가 라벨: 그 국가의 등록 도시가 모두 완료면 빨강
+      // 국가 라벨
       document.querySelectorAll('[data-countryen]').forEach(el => {
         const inner = el.querySelector('.country-label-inner')
         if (!inner) return
         // 하와이는 COUNTRY_CITIES에 국가 블록이 없는 특수 섬 라벨(도시 '하와이' 1개) → 별도 처리
-        if (el.dataset.countryen === 'Hawaii') {
-          inner.style.color = completedCities.has('하와이') ? '#ef4444' : 'rgba(255,255,255,0.95)'
-          return
-        }
+        if (el.dataset.countryen === 'Hawaii') { inner.style.color = 'rgba(255,255,255,0.95)'; return }
         const cities = COUNTRY_CITIES[el.dataset.countryen] || []
-        const allDone = cities.length > 0 && cities.every(c => completedCities.has(c.name))
-        if (allDone) inner.style.color = '#ef4444'
-        else inner.style.color = cities.length > 0 ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.5)'
+        inner.style.color = cities.length > 0 ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.5)'
       })
     }
     paint()
     const ts = [120, 500, 1200, 2000].map(ms => setTimeout(paint, ms))   // 라벨 DOM 생성 후 재적용
     return () => ts.forEach(clearTimeout)
-  }, [selectedCity, completedCities, selectedCountry, countries, lang])
+  }, [selectedCity, selectedCountry, countries, lang])
 
   // ── 지리 기준선 (적도, 날짜변경선) ───────────────────────────────
   useEffect(() => {
@@ -2449,7 +2412,7 @@ function App() {
       return [...list, ...add].sort((a, b) => (b.user_ratings_total || 0) - (a.user_ratings_total || 0))
     }
     // 1) localStorage 캐시 우선
-    try { const raw = localStorage.getItem(lsKey); if (raw) { const arr = JSON.parse(raw); if (arr && arr.length) { console.log('[Hotspots] localStorage 캐시 히트:', fsKey); setHotspotDiag({ city: cityKey, state: 'cached' }); return mergeManual(arr) } } } catch {}
+    try { const raw = localStorage.getItem(lsKey); if (raw) { const arr = JSON.parse(raw); if (arr && arr.length) { console.log('[Hotspots] localStorage 캐시 히트:', fsKey); return mergeManual(arr) } } } catch {}
     // 2) Firestore 공용 캐시
     try {
       const cc = await getCityCache(fsKey)
@@ -2585,22 +2548,6 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
     } catch {}  // prefetch 실패는 조용히 무시 (탭 누를 때 정식 fetch가 재시도)
   }
 
-  // 검색한 장소를 추천 관광지 목록에 영구 추가 (필터가 놓친 명소 수동 구제, 캐시 삭제에도 생존)
-  const addSpotToHotspots = async (r) => {
-    if (!r?.place_id || !selectedCity) return
-    if (hotspots.some(h => h.place_id === r.place_id)) return   // 중복 무시
-    const cityKey = selectedCity._koName || selectedCity.name
-    const fsKey = `${cityKey}_${ATTR_LANG}`
-    const spot = { ...r, _manual: true }
-    const merged = [...hotspots, spot].sort((a, b) => (b.user_ratings_total || 0) - (a.user_ratings_total || 0))   // 리뷰순 재정렬
-    setHotspots(merged)
-    // 수동분은 별도 필드(manualHotspots)에 누적 저장 → hotspots 캐시를 지워도 생존, 재수집 시 자동 병합
-    const prevManual = (() => { try { return JSON.parse(localStorage.getItem(`manualHotspots_${fsKey}`) || '[]') } catch { return [] } })()
-    const nextManual = [...prevManual.filter(m => m.place_id !== spot.place_id), spot]
-    try { localStorage.setItem(`manualHotspots_${fsKey}`, JSON.stringify(nextManual)) } catch {}
-    try { localStorage.setItem(`hotspots_${fsKey}`, JSON.stringify(merged)) } catch {}
-    try { await setCityCache(fsKey, { hotspots: merged, manualHotspots: nextManual }) } catch (e) { console.error('[수동추가] 저장 실패:', e?.message || e) }
-  }
   const fetchCityDescription = async (cityKey, countryEn, lng) => {
     const cacheKey = `atlas_citydesc_${cityKey}_${lng}`
     const usable = (t) => !!t && (lng === 'ko' || !hasHangul(t))   // 영어 화면에서는 한국어 글을 안 씀
@@ -3284,61 +3231,6 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
       })()}
 
       {/* Hint */}
-      {commonsModal && (() => {
-        const cm = commonsModal
-        const country = selectedCity?.countryEn || 'Unknown'
-        const city = selectedCity?._koName || selectedCity?.name
-        const PAGE = 12
-        const pageItems = cm.results.slice(0, PAGE)
-        const toggle = (r) => setCommonsModal(m => { const s=new Set(m.picked); s.has(r.fullUrl)?s.delete(r.fullUrl):s.add(r.fullUrl); return {...m,picked:s} })
-        return (
-          <div onClick={()=>!cm.uploading&&setCommonsModal(null)} style={{position:'fixed',inset:0,zIndex:3100,background:'rgba(0,0,0,.85)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
-            <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:14,maxWidth:520,width:'100%',maxHeight:'86vh',overflow:'auto',padding:18}}>
-              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:4}}>
-                <div style={{fontSize:15,fontWeight:800,color:'#3a3a3a'}}>{cm.place.name}</div>
-                <button onClick={()=>!cm.uploading&&setCommonsModal(null)} style={{background:'none',border:'none',fontSize:20,cursor:'pointer',color:'#999'}}>✕</button>
-              </div>
-              <div style={{fontSize:11,color:'#9a8070',marginBottom:12}}>위키피디아 문서 사진 · 저장할 사진을 선택하세요 (여러 장 가능)</div>
-              {cm.loading ? (
-                <div style={{padding:'40px 0',textAlign:'center',color:'#9a8070',fontSize:13}}>검색 중…</div>
-              ) : !cm.results.length ? (
-                <div style={{padding:'40px 0',textAlign:'center',color:'#c0392b',fontSize:13}}>위키피디아 문서에 사진이 없습니다.<br/>직접 업로드(📷)를 이용하세요.</div>
-              ) : (
-                <>
-                  <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>
-                    {pageItems.map((r,i)=>{
-                      const on=cm.picked.has(r.fullUrl)
-                      return (
-                        <div key={r.fullUrl||i} onClick={()=>!cm.uploading&&toggle(r)} style={{position:'relative',border:'2px solid '+(on?'#0d9488':'#eee'),borderRadius:10,overflow:'hidden',cursor:'pointer'}}>
-                          <img src={r.thumbUrl} alt="" style={{width:'100%',height:120,objectFit:'cover',display:'block'}}/>
-                          {on && <div style={{position:'absolute',top:6,right:6,background:'#0d9488',color:'#fff',width:22,height:22,borderRadius:'50%',display:'flex',alignItems:'center',justifyContent:'center',fontSize:13,fontWeight:800}}>✓</div>}
-                          <div style={{padding:'5px 7px',fontSize:9,lineHeight:1.3,color:'#777'}}>
-                            <div style={{fontWeight:700,color:'#0d9488'}}>{r.license}</div>
-                            <div style={{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{r.author||'작가 미상'}</div>
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                  <button disabled={!cm.picked.size||cm.uploading}
-                    onClick={async()=>{
-                      const items=cm.results.filter(r=>cm.picked.has(r.fullUrl))
-                      setCommonsModal(m=>({...m,uploading:true}))
-                      try {
-                        const merged=await uploadPhotosFromUrls(country,city,cm.place.place_id,items)
-                        setAttrPhotos(pc=>({...pc,[cm.place.place_id]:merged}))
-                        setCommonsModal(null)
-                      } catch(err){ console.error('[Commons 저장]',err); alert('저장 실패: '+(err?.message||err)); setCommonsModal(m=>m?{...m,uploading:false}:m) }
-                    }}
-                    style={{width:'100%',marginTop:10,padding:'11px 0',background:(!cm.picked.size||cm.uploading)?'#ccc':'#0d9488',color:'#fff',border:'none',borderRadius:9,fontSize:13,fontWeight:800,cursor:(!cm.picked.size||cm.uploading)?'default':'pointer'}}>
-                    {cm.uploading?'저장 중…':`선택한 ${cm.picked.size}장 저장`}
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-        )
-      })()}
       {galleryView && (() => {
         const gv = galleryView
         const list = gv.photos || []
@@ -3363,155 +3255,8 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
             </div>
             <div style={{marginTop:16,display:'flex',gap:12,alignItems:'center'}}>
               <span style={{color:'#fff',fontSize:14,fontWeight:600}}>{gv.idx+1} / {list.length}</span>
-              {list.length>1 && (gv.idx===0 ? (
-                <span style={{background:'rgba(13,148,136,.9)',color:'#fff',padding:'7px 14px',borderRadius:8,fontSize:13,fontWeight:700}}>★ 대표</span>
-              ) : (
-                <button onClick={async(e)=>{ e.stopPropagation()
-                  try { const reordered=await setAttractionCoverPhoto(gv.country,gv.city,gv.placeId,cur)
-                    setAttrPhotos(pc=>({...pc,[gv.placeId]:reordered}))
-                    setGalleryView(g=>({...g,photos:reordered,idx:0}))
-                  } catch(err){ alert('대표 설정 실패: '+(err?.message||err)) }
-                }} style={{background:'#0d9488',color:'#fff',border:'none',padding:'7px 14px',borderRadius:8,fontSize:13,fontWeight:700,cursor:'pointer'}}>대표로 설정</button>
-              ))}
-              <button onClick={async(e)=>{ e.stopPropagation(); if(!confirm('이 사진을 삭제할까요?')) return
-                try { const rest=await deleteAttractionPhoto(gv.country,gv.city,gv.placeId,cur)
-                  setAttrPhotos(pc=>({...pc,[gv.placeId]:rest}))
-                  if(!rest.length) setGalleryView(null)
-                  else setGalleryView(g=>({...g,photos:rest,idx:Math.min(g.idx,rest.length-1)}))
-                } catch(err){ alert('삭제 실패: '+(err?.message||err)) }
-              }} style={{background:'#dc2626',color:'#fff',border:'none',padding:'7px 14px',borderRadius:8,fontSize:13,fontWeight:700,cursor:'pointer'}}>삭제</button>
-              <button onClick={()=>setGalleryView(null)} style={{background:'rgba(255,255,255,.9)',color:'#333',border:'none',padding:'7px 14px',borderRadius:8,fontSize:13,fontWeight:700,cursor:'pointer'}}>닫기</button>
+              <button onClick={()=>setGalleryView(null)} style={{background:'rgba(255,255,255,.9)',color:'#333',border:'none',padding:'7px 14px',borderRadius:8,fontSize:13,fontWeight:700,cursor:'pointer'}}>{lang==='ko'?'닫기':'Close'}</button>
             </div>
-          </div>
-        )
-      })()}
-      {/* ===== 임시 데이터 추출 도구 (추출 끝나면 이 블록 + extractTick state 삭제) ===== */}
-      {selectedCity && (() => {
-        const ex = JSON.parse(localStorage.getItem('atlas_extract')||'{}')
-        const cityName = selectedCity._koName || selectedCity.name
-        const done = !!ex[cityName]
-        const count = Object.keys(ex).length
-        const save = (obj) => {
-          const str = JSON.stringify(obj)
-          try { localStorage.setItem('atlas_extract', str) }
-          catch {
-            // 용량 초과 → 재취득 가능한 hotspots_* 캐시만 정리 후 재시도.
-            // (Firestore cityCache에 원본이 있어 다음 진입 시 다시 읽어옴 = Google 재호출 없음. atlas_extract는 백업본이 없으므로 절대 건드리지 않음)
-            const del = []
-            for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('hotspots_')) del.push(k) }
-            del.forEach(k => localStorage.removeItem(k))
-            console.warn(`[추출] localStorage 용량 초과 → hotspots_ 캐시 ${del.length}개 자동 정리 후 재시도`)
-            try { localStorage.setItem('atlas_extract', str) }
-            catch {
-              alert('저장 공간이 부족합니다.\nJSON 저장으로 백업 → 전체 업로드 → 브라우저 사이트 데이터 삭제 순으로 정리하세요.')
-              return
-            }
-          }
-          setExtractTick(t=>t+1)
-        }
-        return (
-          <div style={{position:'fixed',top:isMobile?52:64,left:10,zIndex:1350,display:showHamburger?'none':'flex',flexDirection:'column',gap:6,alignItems:'stretch',background:'rgba(15,18,24,.82)',padding:extractOpen?'10px 12px':'6px 12px',borderRadius:12,boxShadow:'0 4px 16px rgba(0,0,0,.4)',minWidth:200}}>
-            <div onClick={()=>setExtractOpen(o=>{const n=!o;try{localStorage.setItem('atlas_extract_open',n?'1':'0')}catch{};return n})} title={extractOpen?'접기':'펼치기'} style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,cursor:'pointer',userSelect:'none'}}>
-              <span style={{fontSize:12,fontWeight:700,color:done?'#4ade80':'#fbbf24'}}>{cityName} · {done?'추출됨':'미추출'}</span>
-              <span style={{fontSize:11,color:'#cbd5e1'}}>누적 {count} <span style={{marginLeft:6,color:'#94a3b8'}}>{extractOpen?'▲':'▼'}</span></span>
-            </div>
-            {extractOpen && (<>
-            {hotspotDiag && hotspotDiag.city === cityName && hotspotDiag.state !== 'cached' && (
-              <div style={{fontSize:10,lineHeight:1.35,padding:'4px 6px',borderRadius:6,
-                background: hotspotDiag.state==='failed' ? 'rgba(239,68,68,.18)' : hotspotDiag.state==='learned' ? 'rgba(251,191,36,.16)' : 'rgba(74,222,128,.13)',
-                color: hotspotDiag.state==='failed' ? '#fca5a5' : hotspotDiag.state==='learned' ? '#fcd34d' : '#86efac'}}>
-                {hotspotDiag.state==='failed'
-                  ? `⚠ 매칭실패 ${hotspotDiag.basePass}/${hotspotDiag.total} · 주소에 도시명 없음\n${(hotspotDiag.sample||'').slice(0,60)}`
-                  : hotspotDiag.state==='learned'
-                  ? `자동학습 [${hotspotDiag.learned.join(', ')}] · ${hotspotDiag.basePass}/${hotspotDiag.total}`
-                  : `매칭 정상 ${hotspotDiag.basePass}/${hotspotDiag.total}`}
-              </div>
-            )}
-            <div style={{display:'flex',gap:6}}>
-              <button onClick={()=>{
-                ex[cityName] = {
-                  country: selectedCity.countryEn || '',
-                  desc: cityData?.description || '',
-                  food: (foodCulture && !foodCulture.error) ? foodCulture : null,
-                  attractions: (hotspots||[]).map(h=>({ name:h.name, lat:h.geometry?.location?.lat??null, lng:h.geometry?.location?.lng??null, place_id:h.place_id||null, types:h.types||[] }))
-                }
-                save(ex)
-              }} style={{flex:1,padding:'7px 0',background:done?'#0891b2':'#16a34a',color:'white',border:'none',borderRadius:8,fontSize:12,fontWeight:700,cursor:'pointer'}}>{done?'재추출':'추출'}</button>
-              <button onClick={()=>{
-                const names = Object.keys(ex)
-                alert(names.length ? `추출된 ${names.length}개 도시:\n\n${names.join(', ')}` : '아직 추출된 도시 없음')
-              }} style={{flex:1,padding:'7px 0',background:'#475569',color:'white',border:'none',borderRadius:8,fontSize:12,fontWeight:600,cursor:'pointer'}}>목록</button>
-            </div>
-            <div style={{display:'flex',gap:6}}>
-              <button onClick={()=>{
-                const raw = localStorage.getItem('atlas_extract')||'{}'
-                const data = JSON.stringify(JSON.parse(raw), null, 2)   // 읽기 쉽게 들여쓰기
-                const blob = new Blob([data],{type:'application/json'})
-                const url = URL.createObjectURL(blob)
-                const a = document.createElement('a')
-                a.href=url; a.download=`atlas_extract_${count}cities.json`; a.click()
-                URL.revokeObjectURL(url)
-              }} style={{flex:1,padding:'7px 0',background:'#2563eb',color:'white',border:'none',borderRadius:8,fontSize:12,fontWeight:700,cursor:'pointer'}}>JSON 저장</button>
-              <label style={{flex:1,padding:'7px 0',background:'#7c3aed',color:'white',borderRadius:8,fontSize:12,fontWeight:700,cursor:'pointer',textAlign:'center'}}>
-                불러오기
-                <input type="file" accept="application/json" style={{display:'none'}} onChange={(e)=>{
-                  const file = e.target.files?.[0]; if(!file) return
-                  const reader = new FileReader()
-                  reader.onload = () => {
-                    try {
-                      const loaded = JSON.parse(reader.result)
-                      const merged = { ...loaded, ...ex }
-                      save(merged)
-                      alert(`불러오기 완료\n파일 ${Object.keys(loaded).length}개 → 총 ${Object.keys(merged).length}개 도시`)
-                    } catch(err) { alert('JSON 파싱 실패: '+err.message) }
-                  }
-                  reader.readAsText(file)
-                  e.target.value = ''
-                }} />
-              </label>
-            </div>
-            <button onClick={async()=>{
-              if (!done || !ex[cityName]) { alert('현재 도시가 추출되지 않았습니다'); return }
-              try {
-                const r = await uploadAttractionsArchive({ [cityName]: ex[cityName] }, ()=>{})
-                alert(`"${cityName}" 업로드 완료\n관광지 ${r.attractions}개${r.skipped?` (스킵 ${r.skipped})`:''}`)
-              } catch(err) {
-                console.error('[Archive] 업로드 실패:', err)
-                alert('업로드 실패: '+(err?.message||err))
-              }
-            }} style={{width:'100%',marginTop:6,padding:'8px 0',background:'#0d9488',color:'white',border:'none',borderRadius:8,fontSize:12,fontWeight:700,cursor:'pointer'}}>이 도시만 업로드 ({cityName})</button>
-            <button onClick={async()=>{
-              const done = completedCities.has(cityName)
-              setCompletedCities(prev=>{ const s=new Set(prev); done ? s.delete(cityName) : s.add(cityName); return s })
-              const ok = done ? await removeCompletedCity(cityName) : await addCompletedCity(cityName)
-              if(!ok){ alert('완료 상태 저장 실패'); setCompletedCities(prev=>{ const s=new Set(prev); done ? s.add(cityName) : s.delete(cityName); return s }) }
-            }} style={{width:'100%',marginTop:6,padding:'8px 0',background:completedCities.has(cityName)?'#ef4444':'#334155',color:'white',border:'none',borderRadius:8,fontSize:12,fontWeight:700,cursor:'pointer'}}>
-              {completedCities.has(cityName) ? `완료 취소 (${cityName}) (${completedCities.size})` : `작업 완료 (${cityName}) (${completedCities.size})`}
-            </button>
-            {/* 1회성 일괄 완료 처리 버튼 — 실행 후 이 블록과 BULK_DONE 상수를 삭제할 것 */}
-            <button onClick={async()=>{
-              if (!window.confirm(`${BULK_DONE.length}개 도시를 일괄 완료 처리합니다. 진행할까요?`)) return
-              const ok = await addCompletedCities(BULK_DONE)
-              if (ok) { setCompletedCities(new Set([...completedCities, ...BULK_DONE])); alert('완료') }
-              else alert('실패 — 콘솔 확인')
-            }} style={{width:'100%',marginTop:6,padding:'8px 0',background:'#7c3aed',color:'white',border:'none',borderRadius:8,fontSize:12,fontWeight:700,cursor:'pointer'}}>
-              일괄 완료 처리 ({BULK_DONE.length}개)
-            </button>
-            <button onClick={async()=>{
-              const cnt = Object.keys(ex).length
-              if (!cnt) { alert('업로드할 데이터가 없습니다'); return }
-              if (!confirm(`Firestore에 업로드\n\n도시 ${cnt}개를 countries/{국가}/cities/{도시}/attractions 구조로 올립니다.\n(재업로드 시 사진(photos)은 보존됩니다)\n\n진행할까요?`)) return
-              try {
-                const r = await uploadAttractionsArchive(ex, (done, total, city)=>{
-                  console.log(`[Archive] ${done}/${total} - ${city}`)
-                })
-                alert(`업로드 완료\n\n도시 ${r.cities}개\n관광지 ${r.attractions}개\n${r.skipped?`(place_id 없어 스킵 ${r.skipped}개)`:''}`)
-              } catch(err) {
-                console.error('[Archive] 업로드 실패:', err)
-                alert('업로드 실패: '+(err?.message||err))
-              }
-            }} style={{width:'100%',marginTop:6,padding:'8px 0',background:'#475569',color:'white',border:'none',borderRadius:8,fontSize:11,fontWeight:700,cursor:'pointer'}}>전체 업로드 ({Object.keys(ex).length})</button>
-            </>)}
           </div>
         )
       })()}
@@ -3528,88 +3273,6 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
         <>
 
 
-        {/* ── 사진 후보 패널: 도시 패널 왼쪽 빈 공간에 넓게 펼친다 (관광지 목록은 그대로 두고 옆에서 고름) ── */}
-        {galleryOpen && commonsBatch && commonsBatch.done>=commonsBatch.total && (()=>{
-          const country=selectedCity.countryEn||'Unknown'
-          const cityK=selectedCity._koName||selectedCity.name
-          const rows=hotspots.filter(p=>p.place_id && (commonsBatch.cache[p.place_id]||[]).length)
-          const nPick=Object.values(galleryPick).reduce((n,a)=>n+(a?.length||0),0)
-          if(!rows.length) return null
-          const toggle=(pid,url)=>setGalleryPick(g=>{
-            const cur=g[pid]||[]
-            return {...g,[pid]: cur.includes(url)?cur.filter(u=>u!==url):[...cur,url]}
-          })
-          const saveAll=async()=>{
-            const jobs=Object.entries(galleryPick).filter(([,a])=>a&&a.length)
-            if(!jobs.length) return
-            setGallerySaving('ing')
-            let done=0
-            for(const [pid,urls] of jobs){
-              const pool=commonsBatch.cache[pid]||[]
-              const items=pool.filter(r=>urls.includes(r.fullUrl))
-              try{
-                const merged=await uploadPhotosFromUrls(country,cityK,pid,items)
-                setAttrPhotos(pc=>({...pc,[pid]:merged}))
-              }catch(err){ console.error('[사진 후보 패널 저장]',pid,err) }
-              done++; setGallerySaving(`저장 중 ${done}/${jobs.length}`)
-            }
-            setGalleryPick({}); setGallerySaving('')
-          }
-          const TH=isMobile?150:210, THH=isMobile?112:158
-          return (
-            <div style={{position:'absolute',top:0,bottom:0,right:isMobile?0:420,width:isMobile?'100%':'min(860px, calc(100vw - 440px))',zIndex:1001,background:'#fbf9f6',borderRight:isMobile?'none':'1px solid #e4dcd2',boxShadow:'-2px 0 14px rgba(0,0,0,.08)',display:'flex',flexDirection:'column'}}>
-              <div style={{flexShrink:0,display:'flex',alignItems:'center',gap:10,padding:'12px 16px',borderBottom:'1px solid #e4dcd2',background:'#f0ebe4'}}>
-                <div style={{fontSize:14,fontWeight:800,color:'#3a3a3a',flex:1}}>사진 후보 · 관광지 {rows.length}곳{(commonsBatch.auto||[]).length?` · 자동선택 ${commonsBatch.auto.length}곳`:''}</div>
-                <button onClick={()=>setGalleryOpen(false)} style={{background:'none',border:'none',fontSize:20,cursor:'pointer',color:'#9a8070',padding:'0 4px'}}>✕</button>
-              </div>
-              <div style={{flex:1,overflowY:'auto',padding:'12px 16px'}}>
-                {rows.map(p=>{
-                  const cands=commonsBatch.cache[p.place_id]||[]
-                  const picked=galleryPick[p.place_id]||[]
-                  const saved=(attrPhotos[p.place_id]||[]).length
-                  return (
-                    <div key={p.place_id} style={{marginBottom:22}}>
-                      <div style={{fontSize:14,fontWeight:800,color:'#1a1714',marginBottom:8,display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
-                        <span>{p.name}</span>
-                        {saved>0 && <span style={{fontSize:11,fontWeight:700,color:'#0d9488',background:'#e0f2ef',padding:'2px 7px',borderRadius:5}}>저장됨 {saved}</span>}
-                        {(commonsBatch.auto||[]).includes(p.name) && <span style={{fontSize:11,fontWeight:700,color:'#7c3aed',background:'#ede9fe',padding:'2px 7px',borderRadius:5}}>자동</span>}
-                        {picked.length>0 && <span style={{fontSize:11,fontWeight:700,color:'#b45309',background:'#fef3c7',padding:'2px 7px',borderRadius:5}}>선택 {picked.length}</span>}
-                      </div>
-                      <div style={{display:'flex',flexWrap:'wrap',gap:10}}>
-                        {cands.map(r=>{
-                          const on=picked.includes(r.fullUrl)
-                          const dTxt=r.distM!=null?(r.distM<1000?`${r.distM}m`:`${(r.distM/1000).toFixed(1)}km`):'거리 미상'
-                          const info=[dTxt, r.category||null].filter(Boolean).join(' · ')
-                          const cap=r.caption||r.desc||r.title
-                          return (
-                            <div key={r.fullUrl} style={{width:TH}}>
-                              <div onClick={()=>toggle(p.place_id,r.fullUrl)}
-                                style={{position:'relative',width:TH,height:THH,borderRadius:9,overflow:'hidden',cursor:'pointer',border:on?'4px solid #0d9488':'1px solid #e4dcd2',background:'#eee',boxSizing:'border-box'}}>
-                                <img src={r.thumbUrl} alt="" loading="lazy" style={{width:'100%',height:'100%',objectFit:'cover',display:'block'}}/>
-                                {r.src==='geo' && <span style={{position:'absolute',left:4,top:4,background:'rgba(13,148,136,.92)',color:'#fff',fontSize:9.5,fontWeight:700,padding:'2px 5px',borderRadius:4}}>좌표</span>}
-                                {on && <span style={{position:'absolute',right:4,top:4,background:'#0d9488',color:'#fff',fontSize:12,width:20,height:20,borderRadius:10,display:'flex',alignItems:'center',justifyContent:'center'}}>✓</span>}
-                                <a href={r.sourceUrl||undefined} target="_blank" rel="noreferrer" onClick={e=>e.stopPropagation()}
-                                  style={{position:'absolute',right:4,bottom:4,background:'rgba(0,0,0,.5)',color:'#fff',fontSize:10,padding:'2px 5px',borderRadius:4,textDecoration:'none'}}>원본</a>
-                              </div>
-                              <div style={{fontSize:10.5,lineHeight:1.4,marginTop:3}}>
-                                {info && <div style={{color:r.distM!=null?'#0d9488':'#b45309',fontWeight:700,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{info}</div>}
-                                <div title={cap} style={{color:'#7a6a58',display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden'}}>{cap}</div>
-                              </div>
-                            </div>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-              <button disabled={!nPick||!!gallerySaving} onClick={saveAll}
-                style={{flexShrink:0,padding:'13px 0',background:(!nPick||gallerySaving)?'#ccc':'#0d9488',color:'#fff',border:'none',fontSize:14,fontWeight:800,cursor:(!nPick||gallerySaving)?'default':'pointer'}}>
-                {gallerySaving?(gallerySaving==='ing'?'저장 중…':gallerySaving):`선택한 ${nPick}장 한 번에 저장`}
-              </button>
-            </div>
-          )
-        })()}
         <div ref={cityPanelRef} className="panel"
           onTouchStart={onPeekDismissStart} onTouchMove={onPeekDismissMove} onTouchEnd={onPeekDismissEnd}
           style={{position:'absolute',top:0,right:0,bottom:0,width:isMobile?'100%':420,zIndex:(isMobile&&showCoursePlanner)?1200:1000,pointerEvents:(isMobile&&showCoursePlanner&&!cityPeek)?'none':'auto',transform:(isMobile&&showCoursePlanner)?(cityPeek?'translateX(0)':'translateX(100%)'):'translateX(0)',transition:'transform .32s cubic-bezier(.16,1,.3,1)',background:'white',borderLeft:isMobile?'none':'1.5px solid #e2e8f0',overflowY:'auto',WebkitOverflowScrolling:'touch',touchAction:'pan-y',boxShadow:isMobile?'none':'-12px 0 40px rgba(0,0,0,.15)'}}>
@@ -3753,82 +3416,6 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                           </div>
                         ) : hotspots.length>0 ? (
                           <div style={{display:'flex',flexDirection:'column',gap:10}}>
-                            {selectedCity && (
-                              <button onClick={async()=>{
-                                const list=hotspots.filter(p=>p.place_id)
-                                if(!list.length) return
-                                setCommonsBatch({total:list.length,done:0,cache:{},auto:[]})
-                                const cache={}
-                                const auto=[]
-                                for(let i=0;i<list.length;i++){
-                                  const p=list[i]
-                                  try{ const cityEn=(CITY_I18N[selectedCity._koName||selectedCity.name]?.[0])||''; const co=p.geometry?.location?{lat:p.geometry.location.lat,lng:p.geometry.location.lng}:null; const sibs=list.filter(x=>x.place_id!==p.place_id&&x.geometry?.location).map(x=>({name:x.name,lat:x.geometry.location.lat,lng:x.geometry.location.lng}))
-                                  cache[p.place_id]=await searchCommonsPhotos(p.name, 12, cityEn, co, selectedCity.countryEn||'', sibs) }
-                                  catch{ cache[p.place_id]=[] }
-                                  // ── 자동 선택: 구글 리뷰 3만 이상 + 위키 대표이미지(인포박스) + 촬영좌표 100m 이내 ──
-                                  // 셋 다 맞으면 패널에 '미리 체크된 상태'로 올린다. 저장은 사용자가 확인 후 한 번에 — 잘못 올라가는 일이 없게.
-                                  const top=(cache[p.place_id]||[])[0]
-                                  const already=(attrPhotos[p.place_id]||[]).length>0
-                                  if(!already && (p.user_ratings_total||0)>=30000 && top?.isLead && top.distM!=null && top.distM<=100){
-                                    auto.push(p.name)
-                                    setGalleryPick(g=>g[p.place_id]?g:{...g,[p.place_id]:[top.fullUrl]})
-                                    console.log(`[자동선택] ${p.name} · 리뷰 ${p.user_ratings_total} · ${top.distM}m · ${top.title}`)
-                                  }
-                                  setCommonsBatch(b=>b?{...b,done:i+1,cache:{...cache},auto:[...auto]}:b)
-                                }
-                              }}
-                                disabled={!!commonsBatch && commonsBatch.done<commonsBatch.total}
-                                style={{padding:'8px 0',background:commonsBatch&&commonsBatch.done<commonsBatch.total?'#ccc':'#f0ebe4',border:'1px solid #ddd3c8',borderRadius:8,fontSize:12,fontWeight:700,color:'#7a6a58',cursor:commonsBatch&&commonsBatch.done<commonsBatch.total?'wait':'pointer'}}>
-                                {commonsBatch ? (commonsBatch.done<commonsBatch.total ? `위키 사진 조회중 ${commonsBatch.done}/${commonsBatch.total}` : `조회 완료 (후보 ${Object.values(commonsBatch.cache).filter(r=>r.length).length}곳${(commonsBatch.auto||[]).length?` · 자동선택 ${commonsBatch.auto.length}곳`:''})`) : '🔍 이 도시 위키 사진 일괄 조회'}
-                              </button>
-                            )}
-                            {commonsBatch && commonsBatch.done>=commonsBatch.total && selectedCity && hotspots.some(p=>p.place_id&&(commonsBatch.cache[p.place_id]||[]).length) && (
-                              <button onClick={()=>setGalleryOpen(o=>!o)}
-                                style={{padding:'9px 0',background:galleryOpen?'#0d9488':'#f0ebe4',color:galleryOpen?'#fff':'#7a6a58',border:'1px solid '+(galleryOpen?'#0d9488':'#ddd3c8'),borderRadius:8,fontSize:12,fontWeight:700,cursor:'pointer'}}>
-                                {galleryOpen?'사진 후보 패널 닫기':'사진 후보 패널 열기'}
-                              </button>
-                            )}
-                            {/* ── 누락 후보: 주소 매칭에서 탈락한 것들을 리뷰순으로 보여주고 직접 판단해 추가 ── */}
-                            <button onClick={async()=>{
-                              const ck=`${selectedCity._koName||selectedCity.name}_${ATTR_LANG}`
-                              if(missed.open && missed.key===ck){ setMissed(m=>({...m,open:false})); return }
-                              if(missed.key===ck && missed.list){ setMissed(m=>({...m,open:true})); return }
-                              setMissed({key:ck,list:null,loading:true,open:true})
-                              try{ const cc=await getCityCache(ck); setMissed({key:ck,list:(cc&&cc.missedCandidates)||[],loading:false,open:true}) }
-                              catch{ setMissed({key:ck,list:[],loading:false,open:true}) }
-                            }}
-                              style={{padding:'8px 0',background:'#f0ebe4',border:'1px solid #ddd3c8',borderRadius:8,fontSize:12,fontWeight:600,color:'#9a8070',cursor:'pointer',width:'100%'}}>
-                              {missed.loading?'누락 후보 불러오는 중…':(missed.key===`${selectedCity._koName||selectedCity.name}_${ATTR_LANG}`&&missed.list)?`누락 후보 (${missed.list.length}) ${missed.open?'▲':'▼'}`:'누락 후보 보기'}
-                            </button>
-                            {missed.open && missed.key===`${selectedCity._koName||selectedCity.name}_${ATTR_LANG}` && missed.list && (
-                              missed.list.length===0 ? (
-                                <div style={{padding:'10px 12px',fontSize:11.5,color:'#9a8070',background:'#faf7f3',borderRadius:8,lineHeight:1.6}}>
-                                  누락 후보가 없다. 이 도시를 아직 재수집하지 않았으면 후보가 저장되지 않은 상태다.
-                                </div>
-                              ) : (
-                              <div style={{display:'flex',flexDirection:'column',gap:6,maxHeight:340,overflowY:'auto',padding:'2px 0'}}>
-                                {missed.list.filter(p=>!hotspots.some(h=>h.place_id===p.place_id) && !excludedIds.has(`${p.place_id}||${selectedCity._koName||selectedCity.name}_${ATTR_LANG}`)).map(p=>(
-                                  <div key={p.place_id} style={{display:'flex',alignItems:'center',gap:8,padding:'8px 10px',background:'#faf7f3',border:'1px solid #ece5dc',borderRadius:8}}>
-                                    <div style={{flex:1,minWidth:0}}>
-                                      <div style={{fontSize:12.5,fontWeight:600,color:'#1a1714',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{p.name}</div>
-                                      <div style={{fontSize:10.5,color:'#9a8070',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>★ {p.rating||'-'} ({(p.user_ratings_total||0).toLocaleString()}) · {p.formatted_address||p.vicinity||''}</div>
-                                    </div>
-                                    <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.name)}&query_place_id=${p.place_id||''}`} target="_blank" rel="noreferrer"
-                                      style={{textDecoration:'none',background:'#f5f0ea',border:'1px solid #e0d9d0',color:'#9a8070',width:28,height:28,borderRadius:7,fontSize:12,flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center'}} title="지도에서 확인">↗</a>
-                                    <button onClick={()=>addSpotToHotspots(p)} title="내 리스트에 추가"
-                                      style={{background:'#e0f2ef',border:'1px solid #0d9488',color:'#0d9488',width:28,height:28,borderRadius:7,cursor:'pointer',fontSize:14,fontWeight:700,flexShrink:0}}>＋</button>
-                                    <button onClick={async()=>{
-                                      const exKey=`${p.place_id}||${selectedCity._koName||selectedCity.name}_${ATTR_LANG}`
-                                      setExcludedIds(prev=>new Set(prev).add(exKey))
-                                      const ok=await addExcludedAttraction(exKey)
-                                      if(!ok){ alert('제외 저장 실패'); setExcludedIds(prev=>{const st=new Set(prev); st.delete(exKey); return st}) }
-                                    }} title="다음부터 이 후보 숨기기"
-                                      style={{background:'#fef2f2',border:'1px solid #fecaca',color:'#dc2626',width:28,height:28,borderRadius:7,cursor:'pointer',fontSize:13,flexShrink:0}}>✕</button>
-                                  </div>
-                                ))}
-                              </div>
-                              )
-                            )}
                             {hotspots.filter(place=>{const ck=`${selectedCity._koName||selectedCity.name}_${ATTR_LANG}`; return !excludedIds.has(place.place_id) && !excludedIds.has(`${place.place_id}||${ck}`)}).map((place,idx)=>(
                               <a key={idx} href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.name)}&query_place_id=${place.place_id||''}`}
                                 target="_blank" rel="noopener noreferrer"
@@ -3864,61 +3451,6 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                                     <button onClick={e=>{e.preventDefault();e.stopPropagation();toggleFav({type:'hotspot',name:place.name,place_id:place.place_id,rating:place.rating,user_ratings_total:place.user_ratings_total,vicinity:place.vicinity||place.formatted_address,cityDisplayName:getCityName(selectedCity?._koName||selectedCity?.name)})}}
                                       style={{background:isFav('hotspot',place.name)?'#fef3c7':'#f5f0ea',border:isFav('hotspot',place.name)?'1px solid #f0c040':'1px solid #e0d9d0',color:isFav('hotspot',place.name)?'#c8a020':'#c8b8a8',width:30,height:30,borderRadius:7,cursor:'pointer',fontSize:12,flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center',transition:'all .2s'}}
                                       title={t("favToggle")}>{isFav('hotspot',place.name)?'★':'☆'}</button>
-                                    {place.place_id && selectedCity && (
-                                      <label onClick={e=>e.stopPropagation()} title="사진 추가(Firestore)"
-                                        style={{background:(attrPhotos[place.place_id]?.length)?'#e0f2ef':'#f5f0ea',border:'1px solid '+((attrPhotos[place.place_id]?.length)?'#0d9488':'#e0d9d0'),color:(attrPhotos[place.place_id]?.length)?'#0d9488':'#c8b8a8',minWidth:30,height:30,padding:'0 4px',borderRadius:7,cursor:attrPhotoUploading===place.place_id?'wait':'pointer',fontSize:11,fontWeight:700,flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center'}}>
-                                        {attrPhotoUploading===place.place_id ? '…' : (attrPhotos[place.place_id]?.length ? `📷${attrPhotos[place.place_id].length}` : '📷')}
-                                        <input type="file" accept="image/*" multiple style={{display:'none'}} disabled={attrPhotoUploading===place.place_id}
-                                          onClick={e=>e.stopPropagation()}
-                                          onChange={async(e)=>{
-                                            const files=Array.from(e.target.files||[]); e.target.value=''
-                                            if(!files.length) return
-                                            const country=selectedCity.countryEn||'Unknown'
-                                            const city=selectedCity._koName||selectedCity.name
-                                            setAttrPhotoUploading(place.place_id)
-                                            try {
-                                              const merged=await uploadAttractionPhotos(country,city,place.place_id,files)
-                                              setAttrPhotos(pc=>({...pc,[place.place_id]:merged}))
-                                            } catch(err){ console.error('[사진업로드]',err); alert('사진 업로드 실패: '+(err?.message||err)) }
-                                            finally { setAttrPhotoUploading('') }
-                                          }}/>
-                                      </label>
-                                    )}
-                                    {place.place_id && selectedCity && (
-                                      <button onClick={async(e)=>{e.preventDefault();e.stopPropagation()
-                                        const cached=commonsBatch?.cache?.[place.place_id]
-                                        const cE=(CITY_I18N[selectedCity._koName||selectedCity.name]?.[0])||''
-                                        if(cached){ setCommonsModal({ place, results:cached, picked:new Set(), loading:false, uploading:false, page:0, cityEn:cE }); return }
-                                        setCommonsModal({ place, results:[], picked:new Set(), loading:true, uploading:false, page:0, cityEn:cE })
-                                        try {
-                                          const co=place.geometry?.location?{lat:place.geometry.location.lat,lng:place.geometry.location.lng}:null
-                                        const sibs=hotspots.filter(x=>x.place_id&&x.place_id!==place.place_id&&x.geometry?.location).map(x=>({name:x.name,lat:x.geometry.location.lat,lng:x.geometry.location.lng}))
-                                        const res=await searchCommonsPhotos(place.name, 12, cE, co, selectedCity?.countryEn||'', sibs)
-                                          setCommonsModal(m=>m&&m.place.place_id===place.place_id?{...m,results:res,loading:false}:m)
-                                        } catch(err){ console.error('[Commons 검색]',err); setCommonsModal(m=>m?{...m,loading:false}:m) }
-                                      }} title="Wikimedia Commons 사진 찾기"
-                                        style={{background:commonsBatch?.cache?.[place.place_id]?.length?'#e0f2ef':'#f5f0ea',border:'1px solid '+(commonsBatch?.cache?.[place.place_id]?.length?'#0d9488':'#e0d9d0'),color:commonsBatch?.cache?.[place.place_id]?.length?'#0d9488':(commonsBatch?.cache&&place.place_id in commonsBatch.cache?'#ccc':'#9a8070'),minWidth:30,height:30,padding:'0 6px',borderRadius:7,cursor:'pointer',fontSize:11,fontWeight:700,flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center'}}>🔍{commonsBatch?.cache?.[place.place_id]?.length?commonsBatch.cache[place.place_id].length:''}</button>
-                                    )}
-                                    {place.place_id && selectedCity && (
-                                      <button onClick={async(e)=>{e.preventDefault();e.stopPropagation()
-                                        const cE=(CITY_I18N[selectedCity._koName||selectedCity.name]?.[0])||getCityName(selectedCity._koName||selectedCity.name)
-                                        const q=`${cE} ${place.name}`.trim()
-                                        try { await navigator.clipboard.writeText(q) }
-                                        catch { const ta=document.createElement('textarea'); ta.value=q; ta.style.position='fixed'; ta.style.opacity='0'; document.body.appendChild(ta); ta.select(); try{document.execCommand('copy')}catch{}; document.body.removeChild(ta) }
-                                        setCopiedSpotId(place.place_id); setTimeout(()=>setCopiedSpotId(id=>id===place.place_id?'':id),1200)
-                                      }} title="검색어 복사 (도시명 + 관광지명)"
-                                        style={{background:copiedSpotId===place.place_id?'#e0f2ef':'#f5f0ea',border:'1px solid '+(copiedSpotId===place.place_id?'#0d9488':'#e0d9d0'),color:copiedSpotId===place.place_id?'#0d9488':'#9a8070',width:30,height:30,borderRadius:7,cursor:'pointer',fontSize:12,fontWeight:700,flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center'}}>{copiedSpotId===place.place_id?'✓':'⧉'}</button>
-                                    )}
-                                    {place.place_id && (
-                                      <button onClick={async(e)=>{e.preventDefault();e.stopPropagation()
-                                        if(!confirm(`"${place.name}"을(를) 추천에서 영구 제외할까요?`)) return
-                                        const exKey=`${place.place_id}||${selectedCity._koName||selectedCity.name}_${ATTR_LANG}`   // 도시별 격리: 인접 도시에 영향 없음
-                                        setExcludedIds(prev=>new Set(prev).add(exKey))
-                                        const ok=await addExcludedAttraction(exKey)
-                                        if(!ok){ alert('제외 저장 실패'); setExcludedIds(prev=>{const s=new Set(prev); s.delete(exKey); return s}) }
-                                      }} title="추천에서 영구 제외"
-                                        style={{background:'#fef2f2',border:'1px solid #fecaca',color:'#dc2626',width:30,height:30,borderRadius:7,cursor:'pointer',fontSize:13,flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center'}}>✕</button>
-                                    )}
                                   </div>
                                 </div>
                               </a>
