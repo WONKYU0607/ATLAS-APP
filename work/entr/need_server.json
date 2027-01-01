@@ -1,0 +1,310 @@
+[
+{
+"k": "France/파리",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/France/cities/%ED%8C%8C%EB%A6%AC?mask.fieldPaths=food"
+},
+{
+"k": "France/툴루즈",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/France/cities/%ED%88%B4%EB%A3%A8%EC%A6%88?mask.fieldPaths=food"
+},
+{
+"k": "Italy/시칠리아",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Italy/cities/%EC%8B%9C%EC%B9%A0%EB%A6%AC%EC%95%84?mask.fieldPaths=food"
+},
+{
+"k": "Italy/코모",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Italy/cities/%EC%BD%94%EB%AA%A8?mask.fieldPaths=food"
+},
+{
+"k": "Italy/코르티나담페초",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Italy/cities/%EC%BD%94%EB%A5%B4%ED%8B%B0%EB%82%98%EB%8B%B4%ED%8E%98%EC%B4%88?mask.fieldPaths=food"
+},
+{
+"k": "Italy/파도바",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Italy/cities/%ED%8C%8C%EB%8F%84%EB%B0%94?mask.fieldPaths=food"
+},
+{
+"k": "Italy/마테라",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Italy/cities/%EB%A7%88%ED%85%8C%EB%9D%BC?mask.fieldPaths=food"
+},
+{
+"k": "Italy/베르가모",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Italy/cities/%EB%B2%A0%EB%A5%B4%EA%B0%80%EB%AA%A8?mask.fieldPaths=food"
+},
+{
+"k": "Spain/코르도바",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Spain/cities/%EC%BD%94%EB%A5%B4%EB%8F%84%EB%B0%94?mask.fieldPaths=food"
+},
+{
+"k": "Spain/쿠엥카",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Spain/cities/%EC%BF%A0%EC%97%A5%EC%B9%B4?mask.fieldPaths=food"
+},
+{
+"k": "Germany/퓌센",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Germany/cities/%ED%93%8C%EC%84%BC?mask.fieldPaths=food"
+},
+{
+"k": "Germany/바덴바덴",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Germany/cities/%EB%B0%94%EB%8D%B4%EB%B0%94%EB%8D%B4?mask.fieldPaths=food"
+},
+{
+"k": "United States of America/뉴욕",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/United%20States%20of%20America/cities/%EB%89%B4%EC%9A%95?mask.fieldPaths=food"
+},
+{
+"k": "United States of America/올랜도",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/United%20States%20of%20America/cities/%EC%98%AC%EB%9E%9C%EB%8F%84?mask.fieldPaths=food"
+},
+{
+"k": "United States of America/오스틴",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/United%20States%20of%20America/cities/%EC%98%A4%EC%8A%A4%ED%8B%B4?mask.fieldPaths=food"
+},
+{
+"k": "Australia/골드코스트",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Australia/cities/%EA%B3%A8%EB%93%9C%EC%BD%94%EC%8A%A4%ED%8A%B8?mask.fieldPaths=food"
+},
+{
+"k": "Australia/캔버라",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Australia/cities/%EC%BA%94%EB%B2%84%EB%9D%BC?mask.fieldPaths=food"
+},
+{
+"k": "Greece/미코노스",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Greece/cities/%EB%AF%B8%EC%BD%94%EB%85%B8%EC%8A%A4?mask.fieldPaths=food"
+},
+{
+"k": "Greece/로도스",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Greece/cities/%EB%A1%9C%EB%8F%84%EC%8A%A4?mask.fieldPaths=food"
+},
+{
+"k": "Greece/메테오라",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Greece/cities/%EB%A9%94%ED%85%8C%EC%98%A4%EB%9D%BC?mask.fieldPaths=food"
+},
+{
+"k": "Greece/테살로니키",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Greece/cities/%ED%85%8C%EC%82%B4%EB%A1%9C%EB%8B%88%ED%82%A4?mask.fieldPaths=food"
+},
+{
+"k": "Greece/자킨토스",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Greece/cities/%EC%9E%90%ED%82%A8%ED%86%A0%EC%8A%A4?mask.fieldPaths=food"
+},
+{
+"k": "Greece/낙소스",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Greece/cities/%EB%82%99%EC%86%8C%EC%8A%A4?mask.fieldPaths=food"
+},
+{
+"k": "Egypt/카이로",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Egypt/cities/%EC%B9%B4%EC%9D%B4%EB%A1%9C?mask.fieldPaths=food"
+},
+{
+"k": "Morocco/마라케시",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Morocco/cities/%EB%A7%88%EB%9D%BC%EC%BC%80%EC%8B%9C?mask.fieldPaths=food"
+},
+{
+"k": "Morocco/페스",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Morocco/cities/%ED%8E%98%EC%8A%A4?mask.fieldPaths=food"
+},
+{
+"k": "Malaysia/카메론하일랜드",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Malaysia/cities/%EC%B9%B4%EB%A9%94%EB%A1%A0%ED%95%98%EC%9D%BC%EB%9E%9C%EB%93%9C?mask.fieldPaths=food"
+},
+{
+"k": "Nepal/포카라",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Nepal/cities/%ED%8F%AC%EC%B9%B4%EB%9D%BC?mask.fieldPaths=food"
+},
+{
+"k": "Portugal/코임브라",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Portugal/cities/%EC%BD%94%EC%9E%84%EB%B8%8C%EB%9D%BC?mask.fieldPaths=food"
+},
+{
+"k": "Portugal/브라가",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Portugal/cities/%EB%B8%8C%EB%9D%BC%EA%B0%80?mask.fieldPaths=food"
+},
+{
+"k": "Portugal/에보라",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Portugal/cities/%EC%97%90%EB%B3%B4%EB%9D%BC?mask.fieldPaths=food"
+},
+{
+"k": "Portugal/아베이루",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Portugal/cities/%EC%95%84%EB%B2%A0%EC%9D%B4%EB%A3%A8?mask.fieldPaths=food"
+},
+{
+"k": "Portugal/기마랑이스",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Portugal/cities/%EA%B8%B0%EB%A7%88%EB%9E%91%EC%9D%B4%EC%8A%A4?mask.fieldPaths=food"
+},
+{
+"k": "Czechia/카를로비바리",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Czechia/cities/%EC%B9%B4%EB%A5%BC%EB%A1%9C%EB%B9%84%EB%B0%94%EB%A6%AC?mask.fieldPaths=food"
+},
+{
+"k": "Czechia/쿠트나호라",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Czechia/cities/%EC%BF%A0%ED%8A%B8%EB%82%98%ED%98%B8%EB%9D%BC?mask.fieldPaths=food"
+},
+{
+"k": "Czechia/리베레츠",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Czechia/cities/%EB%A6%AC%EB%B2%A0%EB%A0%88%EC%B8%A0?mask.fieldPaths=food"
+},
+{
+"k": "Austria/클라겐푸르트",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Austria/cities/%ED%81%B4%EB%9D%BC%EA%B2%90%ED%91%B8%EB%A5%B4%ED%8A%B8?mask.fieldPaths=food"
+},
+{
+"k": "Austria/린츠",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Austria/cities/%EB%A6%B0%EC%B8%A0?mask.fieldPaths=food"
+},
+{
+"k": "Austria/멜크",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Austria/cities/%EB%A9%9C%ED%81%AC?mask.fieldPaths=food"
+},
+{
+"k": "Switzerland/라우터브룬넨",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Switzerland/cities/%EB%9D%BC%EC%9A%B0%ED%84%B0%EB%B8%8C%EB%A3%AC%EB%84%A8?mask.fieldPaths=food"
+},
+{
+"k": "Switzerland/생모리츠",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Switzerland/cities/%EC%83%9D%EB%AA%A8%EB%A6%AC%EC%B8%A0?mask.fieldPaths=food"
+},
+{
+"k": "Hungary/데브레첸",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Hungary/cities/%EB%8D%B0%EB%B8%8C%EB%A0%88%EC%B2%B8?mask.fieldPaths=food"
+},
+{
+"k": "Slovenia/마리보르",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Slovenia/cities/%EB%A7%88%EB%A6%AC%EB%B3%B4%EB%A5%B4?mask.fieldPaths=food"
+},
+{
+"k": "Croatia/트로기르",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Croatia/cities/%ED%8A%B8%EB%A1%9C%EA%B8%B0%EB%A5%B4?mask.fieldPaths=food"
+},
+{
+"k": "Norway/플롬",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Norway/cities/%ED%94%8C%EB%A1%AC?mask.fieldPaths=food"
+},
+{
+"k": "Iceland/블루라군",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Iceland/cities/%EB%B8%94%EB%A3%A8%EB%9D%BC%EA%B5%B0?mask.fieldPaths=food"
+},
+{
+"k": "Poland/크라쿠프",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Poland/cities/%ED%81%AC%EB%9D%BC%EC%BF%A0%ED%94%84?mask.fieldPaths=food"
+},
+{
+"k": "Poland/브로츠와프",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Poland/cities/%EB%B8%8C%EB%A1%9C%EC%B8%A0%EC%99%80%ED%94%84?mask.fieldPaths=food"
+},
+{
+"k": "Poland/그단스크",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Poland/cities/%EA%B7%B8%EB%8B%A8%EC%8A%A4%ED%81%AC?mask.fieldPaths=food"
+},
+{
+"k": "Poland/포즈난",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Poland/cities/%ED%8F%AC%EC%A6%88%EB%82%9C?mask.fieldPaths=food"
+},
+{
+"k": "Poland/토룬",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Poland/cities/%ED%86%A0%EB%A3%AC?mask.fieldPaths=food"
+},
+{
+"k": "Russia/소치",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Russia/cities/%EC%86%8C%EC%B9%98?mask.fieldPaths=food"
+},
+{
+"k": "Israel/아라드",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Israel/cities/%EC%95%84%EB%9D%BC%EB%93%9C?mask.fieldPaths=food"
+},
+{
+"k": "Argentina/멘도사",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Argentina/cities/%EB%A9%98%EB%8F%84%EC%82%AC?mask.fieldPaths=food"
+},
+{
+"k": "Argentina/살타",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Argentina/cities/%EC%82%B4%ED%83%80?mask.fieldPaths=food"
+},
+{
+"k": "Brazil/상파울루",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Brazil/cities/%EC%83%81%ED%8C%8C%EC%9A%B8%EB%A3%A8?mask.fieldPaths=food"
+},
+{
+"k": "Brazil/포스두이과수",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Brazil/cities/%ED%8F%AC%EC%8A%A4%EB%91%90%EC%9D%B4%EA%B3%BC%EC%88%98?mask.fieldPaths=food"
+},
+{
+"k": "Mexico/칸쿤",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Mexico/cities/%EC%B9%B8%EC%BF%A4?mask.fieldPaths=food"
+},
+{
+"k": "Mexico/푸에블라",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Mexico/cities/%ED%91%B8%EC%97%90%EB%B8%94%EB%9D%BC?mask.fieldPaths=food"
+},
+{
+"k": "Colombia/산타마르타",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Colombia/cities/%EC%82%B0%ED%83%80%EB%A7%88%EB%A5%B4%ED%83%80?mask.fieldPaths=food"
+},
+{
+"k": "Peru/마추픽추",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Peru/cities/%EB%A7%88%EC%B6%94%ED%94%BD%EC%B6%94?mask.fieldPaths=food"
+},
+{
+"k": "Peru/쿠스코",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Peru/cities/%EC%BF%A0%EC%8A%A4%EC%BD%94?mask.fieldPaths=food"
+},
+{
+"k": "Romania/브라쇼프",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Romania/cities/%EB%B8%8C%EB%9D%BC%EC%87%BC%ED%94%84?mask.fieldPaths=food"
+},
+{
+"k": "Georgia/카즈베기",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Georgia/cities/%EC%B9%B4%EC%A6%88%EB%B2%A0%EA%B8%B0?mask.fieldPaths=food"
+},
+{
+"k": "Montenegro/부드바",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Montenegro/cities/%EB%B6%80%EB%93%9C%EB%B0%94?mask.fieldPaths=food"
+},
+{
+"k": "Montenegro/스베티스테판",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Montenegro/cities/%EC%8A%A4%EB%B2%A0%ED%8B%B0%EC%8A%A4%ED%85%8C%ED%8C%90?mask.fieldPaths=food"
+},
+{
+"k": "Laos/방비엥",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Laos/cities/%EB%B0%A9%EB%B9%84%EC%97%A5?mask.fieldPaths=food"
+},
+{
+"k": "Cyprus/리마솔",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Cyprus/cities/%EB%A6%AC%EB%A7%88%EC%86%94?mask.fieldPaths=food"
+},
+{
+"k": "Serbia/니시",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Serbia/cities/%EB%8B%88%EC%8B%9C?mask.fieldPaths=food"
+},
+{
+"k": "Slovakia/브라티슬라바",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Slovakia/cities/%EB%B8%8C%EB%9D%BC%ED%8B%B0%EC%8A%AC%EB%9D%BC%EB%B0%94?mask.fieldPaths=food"
+},
+{
+"k": "Luxembourg/룩셈부르크시티",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Luxembourg/cities/%EB%A3%A9%EC%85%88%EB%B6%80%EB%A5%B4%ED%81%AC%EC%8B%9C%ED%8B%B0?mask.fieldPaths=food"
+},
+{
+"k": "Slovakia/질리나",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Slovakia/cities/%EC%A7%88%EB%A6%AC%EB%82%98?mask.fieldPaths=food"
+},
+{
+"k": "Algeria/알제",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Algeria/cities/%EC%95%8C%EC%A0%9C?mask.fieldPaths=food"
+},
+{
+"k": "Belarus/민스크",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Belarus/cities/%EB%AF%BC%EC%8A%A4%ED%81%AC?mask.fieldPaths=food"
+},
+{
+"k": "Haiti/포르토프랭스",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Haiti/cities/%ED%8F%AC%EB%A5%B4%ED%86%A0%ED%94%84%EB%9E%AD%EC%8A%A4?mask.fieldPaths=food"
+},
+{
+"k": "Kosovo/프리슈티나",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Kosovo/cities/%ED%94%84%EB%A6%AC%EC%8A%88%ED%8B%B0%EB%82%98?mask.fieldPaths=food"
+},
+{
+"k": "Bosnia and Herz./모스타르",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Bosnia%20and%20Herz./cities/%EB%AA%A8%EC%8A%A4%ED%83%80%EB%A5%B4?mask.fieldPaths=food"
+}
+]
