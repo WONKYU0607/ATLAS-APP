@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { loft, limb, mat, add, canvasTex } from './util.js'
 // 알아볼 수 있게 따로 만든 명소. minH: 지도 건물 중 이 높이 이상이면 빼고 그 자리에 세운다
-export const MARKS = [{ id: 'lotte', lat: 37.5126, lng: 127.1026, r: 130, minH: 180, half: 33, name: /롯데월드타워/ }, { id: 'namsan', lat: 37.55117, lng: 126.98822, r: 45, minH: 30, half: 9, name: /서울타워|남산타워/ }]
+export const MARKS = [{ id: 'lotte', lat: 37.5126, lng: 127.1026, r: 130, minH: 180, half: 33, name: /롯데월드타워/ }, { id: 'namsan', lat: 37.55117, lng: 126.98822, r: 80, minH: 30, half: 9, name: /서울타워|남산타워/ }]
 export function buildMark(id) { const g = new T.Group()
   if (id === 'lotte') { const H = 555, tex = canvasTex(256, 256, (c, w, h) => { const q = c.createLinearGradient(0, 0, 0, h); q.addColorStop(0, '#b9cfdb'); q.addColorStop(1, '#a9c0ce'); c.fillStyle = q; c.fillRect(0, 0, w, h); for (let i = 0; i < 8; i++) { c.fillStyle = 'rgba(60,92,112,.55)'; c.fillRect(0, i * 32 + 20, w, 9); c.fillStyle = 'rgba(245,250,252,.5)'; c.fillRect(0, i * 32, w, 3) } for (let i = 0; i < 8; i++) { c.fillStyle = 'rgba(240,246,248,.85)'; c.fillRect(i * 32, 0, 5, h) } }, [14, 21])
     const M = new T.MeshStandardMaterial({ map: tex, roughness: .22, metalness: .45, side: T.DoubleSide }), W = mat(0xeef2f3, { roughness: .4 }), D = new T.MeshStandardMaterial({ color: 0x35505f, roughness: .15, metalness: .5 })
