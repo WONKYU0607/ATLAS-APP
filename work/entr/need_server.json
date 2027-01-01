@@ -306,5 +306,17 @@
 {
 "k": "Bosnia and Herz./모스타르",
 "url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Bosnia%20and%20Herz./cities/%EB%AA%A8%EC%8A%A4%ED%83%80%EB%A5%B4?mask.fieldPaths=food"
+},
+{
+"k": "Japan/야마가타",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Japan/cities/%EC%95%BC%EB%A7%88%EA%B0%80%ED%83%80?mask.fieldPaths=food"
+},
+{
+"k": "Italy/아말피",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Italy/cities/%EC%95%84%EB%A7%90%ED%94%BC?mask.fieldPaths=food"
+},
+{
+"k": "Papua New Guinea/포트모르즈비",
+"url": "https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/databases/(default)/documents/countries/Papua%20New%20Guinea/cities/%ED%8F%AC%ED%8A%B8%EB%AA%A8%EB%A5%B4%EC%A6%88%EB%B9%84?mask.fieldPaths=food"
 }
 ]
