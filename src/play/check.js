@@ -1,0 +1,30 @@
+// 시험 브랜치 점검용: 3D 없이 실제 지도 조각을 게임과 같은 코드로 읽어 숫자와 그림으로 보여 준다
+import * as T from 'three'
+import { World } from './world.js'
+import { Traffic } from './traffic.js'
+import { CITIES, loadCity } from './places.js'
+import { newCar, stepCar } from './phys.js'
+const q = new URLSearchParams(location.hash.slice(1)), c = CITIES[+q.get('c') || 0], out = (x) => { document.getElementById('o').textContent = x }
+const L = []; const log = (k, v) => { L.push(k + ' ' + JSON.stringify(v)); out(L.join('\n')) }
+;(async () => {
+  let list = []; try { list = await loadCity(c); log('places', [list.length, list.slice(0, 12).map(p => p.name)]) } catch (e) { log('places ERR', String(e)) }
+  const pin = list.find(p => c.pin.test(p.name)); log('pin', pin || null); const s = q.get('p') ? (() => { const [a, b] = q.get('p').split(',').map(Number); return { name: 'p', lat: a, lng: b } })() : pin || c.start
+  const url = (await (await fetch('https://tiles.openfreemap.org/planet')).json()).tiles[0]; const TR = new Traffic(false)
+  const W = new World(new T.Scene(), { lat: s.lat, lng: s.lng }, c.style, url, (t, d) => t ? TR.add(t) : TR.drop(d)); const t0 = performance.now(); W.update(0, 0); W.setMarks()
+  while (!(W.ready(0, 0, 500) && !W.q.length) && performance.now() - t0 < 40000) { W.update(0, 0, 4); await new Promise(r => setTimeout(r, 16)) }
+  log('load ms', Math.round(performance.now() - t0)); log('err', W.err); for (const t of W.tiles.values()) log('tile', [t.id, t.st, t.stat])
+  const all = [...W.tiles.values()].flatMap(t => t.foot || []); const mid = (f) => [(f.bb[0] + f.bb[2]) / 2, (f.bb[1] + f.bb[3]) / 2]; const nr = all.filter(f => Math.hypot(...mid(f)) < 600); log('600m buildings', nr.length); log('tallest', [...nr].sort((a, b) => b.h - a.h).slice(0, 8).map(f => [Math.round(f.h), ...mid(f).map(Math.round), Math.round(f.bb[2] - f.bb[0]), Math.round(f.bb[3] - f.bb[1])]))
+  for (const m of W.marks) log('mark', [m.id, Math.round(m.x), Math.round(m.z)])
+  const sp = W.spot(0, 0, false), cs = sp && W.spot(sp.x, sp.z, true); log('spot', sp); log('car', cs); log('inside', [sp && W.inside(sp.x, sp.z), cs && W.inside(cs.x, cs.z)]); let bad = 0; for (const p of list.slice(0, 60)) { const [x, z] = W.pr.fwd(p.lat, p.lng); if (Math.hypot(x, z) < 900) { const k = W.spot(x, z, false); if (!k || W.inside(k.x, k.z)) bad++ } } log('bad spots nearby', bad)
+  if (sp) { const P = { x: sp.x, z: sp.z }; TR.me = { x: 1e6, z: 1e6 }; for (let i = 0; i < 14; i++) TR.cars.push({ id: i, car: 1, long: i % 5 === 3, vmax: 11, first: true, x: 1e6, z: 1e6, h: 0, v: 0, on: false }); let ov = 0, on = 0, w = 0, n = 0, v = 0; for (let i = 0; i < 90 * 60; i++) { TR.step(1 / 90, P, [0, 1], []); if (i % 45) continue; n++; const A = TR.cars.filter(k => k.on); on += A.length; for (const a of A) { w = Math.max(w, a.wait); v += a.v; for (const b of A) if (a.id < b.id && Math.hypot(a.x - b.x, a.z - b.z) < 1.5) ov++ } } log('traffic', { edges: TR.edges.size, ov, on: on / n, wait: Math.round(w), v: +(v / on).toFixed(1) }) }
+  if (cs) { const m = newCar(cs.x, cs.z, cs.h); let d = 0, x = m.x, z = m.z; for (let i = 0; i < 90 * 40; i++) { stepCar(m, { gas: i % 1200 > 950 ? -1 : 1, steer: Math.sin(i * .004), hb: false }, 1 / 90, W); if (!(i % 90)) { d += Math.hypot(m.x - x, m.z - z); x = m.x; z = m.z; if (W.inside(x, z) === 'b') bad++ } } log('drive', [Math.round(d), 'inside', bad]) }
+  // 평면도 (반경 350m)
+  const g = document.getElementById('a').getContext('2d'), S = 1; g.fillStyle = '#ddd6c8'; g.fillRect(0, 0, 700, 700); g.translate(350, 350); g.scale(S, S); const path = (rs) => { g.beginPath(); for (const r of rs) { r.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath() } }
+  for (const t of W.tiles.values()) { g.fillStyle = '#6fb0d0'; for (const w of t.water || []) { path(w.rings); g.fill('evenodd') } for (const o of t.roads || []) { g.strokeStyle = o.g ? '#555b60' : '#b9a98a'; g.lineWidth = o.h * 2; g.beginPath(); o.pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke() } for (const f of t.foot || []) { path(f.rings); g.fillStyle = `hsl(${30 - Math.min(30, f.h / 3)},${30 + Math.min(60, f.h)}%,${75 - Math.min(45, f.h * .5)}%)`; g.fill('evenodd') } }
+  const dot = (x, z, k) => { g.fillStyle = k; g.beginPath(); g.arc(x, z, 6, 0, 7); g.fill() }; dot(0, 0, 'red'); if (sp) dot(sp.x, sp.z, 'blue'); if (cs) dot(cs.x, cs.z, 'lime'); for (const m of W.marks) dot(m.x, m.z, 'magenta')
+  // 입체 (비스듬히)
+  const h = document.getElementById('b').getContext('2d'); h.fillStyle = '#bcd7ea'; h.fillRect(0, 0, 1000, 700); const pr = (x, y, z) => { const a = .6, X = x * Math.cos(a) + z * Math.sin(a), Z = -x * Math.sin(a) + z * Math.cos(a); return [500 + X * 1.1, 470 + Z * .55 - y * .95] }; const poly = (ps, f) => { h.fillStyle = f; h.beginPath(); ps.forEach((p, i) => i ? h.lineTo(...p) : h.moveTo(...p)); h.closePath(); h.fill() }
+  poly([[-430, -430], [430, -430], [430, 430], [-430, 430]].map(p => pr(p[0], 0, p[1])), '#d9d2c4'); const near = (p) => Math.abs(p[0]) < 430 && Math.abs(p[1]) < 430; for (const t of W.tiles.values()) { for (const w of t.water || []) poly(w.rings[0].map(p => pr(Math.max(-430, Math.min(430, p[0])), 0, Math.max(-430, Math.min(430, p[1])))), '#6fb0d0'); for (const o of t.roads || []) { if (!o.g || !o.pts.some(near)) continue; h.strokeStyle = '#555b60'; h.lineWidth = o.h * 1.6; h.beginPath(); o.pts.filter(near).forEach((p, i) => { const k = pr(p[0], 0, p[1]); i ? h.lineTo(...k) : h.moveTo(...k) }); h.stroke() } }
+  const key = (x, z) => -x * Math.sin(.6) + z * Math.cos(.6), F = all.filter(f => near(mid(f))).sort((a, b) => key(...mid(a)) - key(...mid(b))); for (const f of F) { const r = f.rings[0]; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const s = 55 + 25 * Math.abs((r[i][0] - r[j][0]) / (Math.hypot(r[i][0] - r[j][0], r[i][1] - r[j][1]) || 1)); poly([pr(r[j][0], 0, r[j][1]), pr(r[i][0], 0, r[i][1]), pr(r[i][0], f.h, r[i][1]), pr(r[j][0], f.h, r[j][1])], `hsl(35,22%,${s}%)`) } poly(r.map(p => pr(p[0], f.h, p[1])), '#e9e2d3') }
+  log('done', 1)
+})().catch(e => log('FAIL', String(e.stack || e)))
