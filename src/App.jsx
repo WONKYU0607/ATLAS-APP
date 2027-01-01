@@ -322,14 +322,7 @@ function App() {
   const [aiTransport, setAiTransport] = useState('transit')
   const [aiHours, setAiHours] = useState(1)
   const [aiCount, setAiCount] = useState(1)
-  const [nlOpen, setNlOpen] = useState(false)     // 자연어 코스 입력 패널 열림
-  const [nlText, setNlText] = useState('')         // 자연어 입력값
-  const [nlLoading, setNlLoading] = useState(false) // 파싱/생성 중
   const [aiTheme, setAiTheme] = useState(null)     // 파싱된 테마 (['역사','자연'] 등, 없으면 null)
-  const [guideOpen, setGuideOpen] = useState(false)   // 전체화면 가이드 페이지 열림
-  const [guideData, setGuideData] = useState(null)    // 가이드 데이터 (도시/소개/코스/음식/추가정보)
-  const [guideLoading, setGuideLoading] = useState(false)
-  const [guideList, setGuideList] = useState(() => { try { return JSON.parse(localStorage.getItem('atlas_guides') || '[]') } catch { return [] } })
   const [aiCitySearch, setAiCitySearch] = useState('')
   const [aiGenerating, setAiGenerating] = useState(false)
   const [courseSource, setCourseSource] = useState('manual') // 'manual' | 'ai'
@@ -367,22 +360,6 @@ function App() {
     return sorted
   }
 
-  // 자연어 → 코스 파라미터 파싱 (Gemini)
-  const parseNlCourse = async (text) => {
-    const prompt = `다음 여행 요청을 분석해 JSON으로만 답하세요. 설명·마크다운 없이 JSON 객체만 출력.
-요청: "${text}"
-출력 형식: {"city":"도시 한국어명","count":장소수 숫자,"days":일수 숫자,"themes":["역사"|"자연"|"박물관"|"예술"|"종교"|"놀이"|"대표" 중 해당하는 것들],"transport":"transit"|"walking"|"driving"}
-규칙:
-- city는 반드시 한국어 도시명 (예: 파리, 도쿄, 서울)
-- count: 구체적 개수가 있으면 그 수, "알차게"·"유명한"·"제대로"·"많이"·"전부" 같은 표현이 있으면 7, 둘 다 없으면 5. days 명시 없으면 1
-- themes는 요청에 맞는 것만, 특별한 테마 없으면 ["대표"]
-- transport 명시 없으면 "transit"`
-    const res = await fetch('/api/chat', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ prompt }) })
-    const data = await res.json()
-    const txt = (data.text||'').trim().replace(/^```json\s*/i,'').replace(/^```\s*/i,'').replace(/```\s*$/i,'').trim()
-    return JSON.parse(txt)
-  }
-
   // 테마 → 카테고리(catOf 결과) 매핑. 매핑 없으면 null(전체 허용)
   const themeToCats = (themes) => {
     const map = { '역사':['museum','worship','attraction'], '자연':['nature'], '박물관':['museum'], '예술':['museum'], '종교':['worship'], '놀이':['theme'] }
@@ -391,98 +368,6 @@ function App() {
     return set.size ? [...set] : null
   }
 
-  // 가이드 추가정보(날씨·교통·에티켓) Gemini 1회 + 캐시
-  const fetchGuideExtra = async (city) => {
-    const cityKey = city._koName || city.name
-    const fsKey = `${cityKey}_${lang}`
-    try { const c = await getCityCache(fsKey); if (c?.extra) return c.extra } catch {}
-    const cityName = getCityName(cityKey) || city.name
-    const langName = lang === 'ko' ? '한국어' : lang === 'ja' ? '日本語' : lang === 'zh' ? '中文' : 'English'
-    const prompt = `여행 가이드 작성자입니다. "${cityName}"에 대해 JSON으로만 답하세요 (마크다운·코드펜스 없이).
-형식: {"weather":"시즌별 날씨 특징 2-3문장","transport":"이동·교통 팁 2-3문장","etiquette":"여행자가 알아야 할 주의사항·문화 에티켓 2-3문장"}
-모든 내용은 ${langName}로 작성.`
-    try {
-      const res = await fetch('/api/chat', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ prompt }) })
-      const data = await res.json()
-      const txt = (data.text||'').trim().replace(/^```json\s*/i,'').replace(/^```\s*/i,'').replace(/```\s*$/i,'').trim()
-      const parsed = JSON.parse(txt)
-      setCityCache(fsKey, { extra: parsed })
-      return parsed
-    } catch (e) { console.warn('[guide extra] error:', e); return null }
-  }
-
-  // 가이드 데이터 수집 (소개·음식·추가정보 병렬) — 코스는 조각B-2에서
-  // 가이드 목록 저장 (localStorage) — 같은 도시는 최신으로 갱신, 최대 20개
-  const saveGuideToList = (g) => {
-    if (!g || !g.cityName) return
-    const entry = { id: Date.now(), cityName: g.cityName, days: g.days || 1, savedAt: new Date().toISOString(), payload: g }
-    setGuideList(prev => {
-      const next = [entry, ...prev.filter(e => e.cityName !== g.cityName)].slice(0, 20)
-      try { localStorage.setItem('atlas_guides', JSON.stringify(next)) } catch {}
-      return next
-    })
-  }
-  const openSavedGuide = (entry) => { if (entry?.payload) { setGuideData(entry.payload); setGuideOpen(true) } }
-  const deleteSavedGuide = (id) => {
-    setGuideList(prev => {
-      const next = prev.filter(e => e.id !== id)
-      try { localStorage.setItem('atlas_guides', JSON.stringify(next)) } catch {}
-      return next
-    })
-  }
-
-  const buildGuide = async (gd) => {
-    setGuideLoading(true)
-    try {
-      const cityKey = gd.city._koName || gd.city.name
-      const countryEn = gd.city.countryEn || ''
-      const [desc, food, extra, course] = await Promise.all([
-        fetchCityDescription(cityKey, countryEn, lang),
-        fetchFoodCulture(gd.city, true),
-        fetchGuideExtra(gd.city),
-        generateAiCourse({ cities: [{ city: gd.city, days: gd.days }], count: gd.count, theme: gd.themes, transport: gd.transport, returnDays: true })
-      ])
-      setGuideData(prev => prev ? { ...prev, desc, food, extra, course } : prev)
-      saveGuideToList({ ...gd, desc, food, extra, course })
-    } catch (e) {
-      console.warn('[buildGuide] error:', e)
-    } finally {
-      setGuideLoading(false)
-    }
-  }
-
-  // 자연어 입력 → 가이드 데이터 기본 설정 후 페이지 열기 (실제 수집은 조각B)
-  const handleNlGenerate = async () => {
-    if (!nlText.trim() || nlLoading) return
-    setNlLoading(true)
-    try {
-      const parsed = await parseNlCourse(nlText)
-      const q = (parsed.city||'').trim()
-      const cityObj = allCitiesFlat.find(c =>
-        c.name === q || (CITY_I18N[c.name]?.[0]||'').toLowerCase() === q.toLowerCase() || c.name.includes(q)
-      )
-      if (!cityObj) { alert(`'${parsed.city}' 도시를 찾지 못했어요. 다른 도시로 시도해보세요.`); setNlLoading(false); return }
-      const themes = (parsed.themes||[]).filter(t => t !== '대표')
-      setNlOpen(false)
-      const gd = {
-        city: cityObj,
-        cityName: getCityName(cityObj.name),
-        days: Math.max(1, parsed.days||1),
-        count: Math.max(1, Math.min(15, parsed.count||5)),
-        themes: themes.length ? themes : null,
-        transport: ['transit','walking','driving'].includes(parsed.transport) ? parsed.transport : 'transit',
-        desc: null, course: null, food: null, extra: null
-      }
-      setGuideData(gd)
-      setGuideOpen(true)
-      buildGuide(gd)   // 소개·음식·추가정보 수집 (코스는 조각B-2)
-    } catch (e) {
-      console.warn('[NL] error:', e)
-      alert('요청을 이해하지 못했어요. 다시 입력해주세요.')
-    } finally {
-      setNlLoading(false)
-    }
-  }
 
   const generateAiCourse = async (opts = null) => {
     const _cities = opts?.cities || aiCities
@@ -1206,7 +1091,6 @@ function App() {
   const [, setPlaceNamesVer] = useState(0)   // 파일을 받으면 다시 그리기만
   const needPlaceNames = hotspots.length > 0 || favorites.some(f => f.place_id)
     || courseItems.some(it => it.place_id) || courseDays.some(d => (d.items || []).some(it => it.place_id))
-    || (guideData?.course || []).some(d => (d.items || []).some(it => it.place_id))
   useEffect(() => {
     if (!needPlaceNames) return
     let on = true
@@ -3384,79 +3268,6 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
       })()}
 
       {/* Hint */}
-      {guideOpen && guideData && (
-        <div style={{position:'fixed',inset:0,zIndex:2100,background:'#faf7f2',overflowY:'auto',WebkitOverflowScrolling:'touch'}}>
-          <div style={{position:'sticky',top:0,zIndex:10,background:'rgba(250,247,242,.95)',backdropFilter:'blur(12px)',borderBottom:'1px solid #e8e0d5',padding:'16px 20px',display:'flex',alignItems:'center',justifyContent:'space-between'}}>
-            <div style={{fontSize:isMobile?17:20,fontWeight:800,color:'#1a1714'}}>{guideData.cityName} {({ko:'여행 AI 가이드',en:'Travel AI Guide',ja:'旅行AIガイド',zh:'AI旅行指南'})[lang]||'여행 AI 가이드'}</div>
-            <button onClick={()=>setGuideOpen(false)} style={{width:36,height:36,borderRadius:'50%',border:'none',background:'#f0e9e0',color:'#8a7a68',fontSize:20,cursor:'pointer',lineHeight:1,flexShrink:0}}>×</button>
-          </div>
-          <div style={{maxWidth:720,margin:'0 auto',padding:isMobile?'16px':'24px 20px'}}>
-            {[
-              {key:'desc', label:({ko:'도시 소개',en:'About',ja:'都市紹介',zh:'城市介绍'})[lang]||'도시 소개'},
-              {key:'course', label:({ko:'추천 코스',en:'Course',ja:'おすすめコース',zh:'推荐路线'})[lang]||'추천 코스'},
-              {key:'food', label:({ko:'음식문화',en:'Food Culture',ja:'食文化',zh:'美食文化'})[lang]||'음식문화'},
-              {key:'weather', label:({ko:'시즌별 날씨',en:'Weather by Season',ja:'季節の天気',zh:'季节天气'})[lang]||'시즌별 날씨'},
-              {key:'transport', label:({ko:'이동·교통 팁',en:'Transport Tips',ja:'交通のヒント',zh:'交通提示'})[lang]||'이동·교통 팁'},
-              {key:'etiquette', label:({ko:'주의사항·에티켓',en:'Tips & Etiquette',ja:'マナー',zh:'注意事项'})[lang]||'주의사항·에티켓'},
-            ].map(sec => {
-              const loadingTxt = ({ko:'불러오는 중...',en:'Loading...',ja:'読込中...',zh:'加载中...'})[lang]||'불러오는 중...'
-              return (
-                <div key={sec.key} style={{marginBottom:isMobile?16:24,background:'#fff',borderRadius:16,padding:isMobile?16:20,boxShadow:'0 2px 12px rgba(0,0,0,.05)'}}>
-                  <div style={{fontSize:isMobile?15:16,fontWeight:800,color:'#c8856a',marginBottom:12}}>{sec.label}</div>
-                  {sec.key === 'desc' && (
-                    <div style={{fontSize:14,color:'#475569',lineHeight:1.7,whiteSpace:'pre-wrap'}}>{guideData.desc || loadingTxt}</div>
-                  )}
-                  {sec.key === 'course' && (
-                    guideData.course && guideData.course.length > 0 ? (
-                      <div>
-                        {guideData.course.map((day, di) => (
-                          <div key={di} style={{marginBottom:di < guideData.course.length-1 ? 22 : 0}}>
-                            {guideData.course.length > 1 && <div style={{fontSize:14,fontWeight:800,color:'#1a1714',marginBottom:10}}>Day {di+1}</div>}
-                            {(day.items||[]).map((it, ii) => (
-                              <div key={ii} style={{display:'flex',gap:12,marginBottom:12,alignItems:'flex-start'}}>
-                                <div style={{flexShrink:0,width:26,height:26,borderRadius:'50%',background:'#c8856a',color:'#fff',fontSize:13,fontWeight:700,display:'flex',alignItems:'center',justifyContent:'center'}}>{ii+1}</div>
-                                {it.photo_ref && (
-                                  <div style={{width:64,height:64,borderRadius:10,background:'#f0e9e1',flexShrink:0}}/>
-                                )}
-                                <div style={{flex:1,minWidth:0,paddingTop:2}}>
-                                  <div style={{fontSize:14,fontWeight:700,color:'#1a1714'}}>{placeName(it.place_id, lang) || it.displayName || it.name}</div>
-                                  {(placeAddr(it.place_id, lang) || it.vicinity) && <div style={{fontSize:12,color:'#94a3b8',marginTop:2,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{placeAddr(it.place_id, lang) || it.vicinity}</div>}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        ))}
-                      </div>
-                    ) : <div style={{fontSize:14,color:'#475569'}}>{loadingTxt}</div>
-                  )}
-                  {sec.key === 'food' && (
-                    guideData.food && !guideData.food.error ? (
-                      <div>
-                        {guideData.food.intro && <div style={{fontSize:14,color:'#475569',lineHeight:1.7,marginBottom:12}}>{guideData.food.intro}</div>}
-                        {(guideData.food.dishes||[]).map((d,i) => (
-                          <div key={i} style={{marginTop:i>0?12:0,paddingTop:i>0?12:0,borderTop:i>0?'1px solid #f0e9e0':'none'}}>
-                            <div style={{fontSize:14,fontWeight:700,color:'#1a1714',marginBottom:3}}>{d.name}</div>
-                            <div style={{fontSize:13,color:'#64748b',lineHeight:1.6}}>{d.desc}</div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : <div style={{fontSize:14,color:'#475569'}}>{guideData.food?.error ? loadingTxt : loadingTxt}</div>
-                  )}
-                  {sec.key === 'weather' && (
-                    <div style={{fontSize:14,color:'#475569',lineHeight:1.7}}>{guideData.extra?.weather || loadingTxt}</div>
-                  )}
-                  {sec.key === 'transport' && (
-                    <div style={{fontSize:14,color:'#475569',lineHeight:1.7}}>{guideData.extra?.transport || loadingTxt}</div>
-                  )}
-                  {sec.key === 'etiquette' && (
-                    <div style={{fontSize:14,color:'#475569',lineHeight:1.7}}>{guideData.extra?.etiquette || loadingTxt}</div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      )}
       {commonsModal && (() => {
         const cm = commonsModal
         const country = selectedCity?.countryEn || 'Unknown'
@@ -3558,21 +3369,6 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
           </div>
         )
       })()}
-      {nlOpen && (
-        <div onClick={()=>!nlLoading&&setNlOpen(false)} style={{position:'fixed',inset:0,zIndex:2000,background:'rgba(0,0,0,.45)',display:'flex',alignItems:'flex-end',justifyContent:'center'}}>
-          <div onClick={e=>e.stopPropagation()} style={{width:'100%',maxWidth:560,background:'#fff',borderRadius:'20px 20px 0 0',padding:'22px 20px calc(22px + env(safe-area-inset-bottom))',boxShadow:'0 -8px 30px rgba(0,0,0,.2)'}}>
-            <div style={{fontSize:16,fontWeight:800,color:'#1a1714',marginBottom:6}}>{({ko:'AI 코스 만들기',en:'AI Course',ja:'AIコース',zh:'AI行程'})[lang]||'AI 코스 만들기'}</div>
-            <div style={{fontSize:12,color:'#94a3b8',marginBottom:14,lineHeight:1.5}}>{({ko:'예: 파리에서 꼭 가봐야 할 곳 3곳 코스 / 서울 역사와 자연 하루 코스',en:'e.g. A course of 3 must-see spots in Paris',ja:'例: パリの名所3つコース',zh:'例: 巴黎必去3处行程'})[lang]||''}</div>
-            <textarea value={nlText} onChange={e=>setNlText(e.target.value)} autoFocus rows={3}
-              placeholder={({ko:'어떤 여행을 원하세요?',en:'What trip do you want?',ja:'どんな旅？',zh:'想要什么旅行？'})[lang]||''}
-              style={{width:'100%',boxSizing:'border-box',padding:'12px 14px',fontSize:14,border:'1.5px solid #e0d9d0',borderRadius:12,resize:'none',outline:'none',fontFamily:'inherit',marginBottom:14}}/>
-            <div style={{display:'flex',gap:8}}>
-              <button onClick={()=>!nlLoading&&setNlOpen(false)} style={{flex:'0 0 auto',padding:'12px 18px',fontSize:14,fontWeight:700,background:'#f5f0ea',color:'#a89080',border:'none',borderRadius:12,cursor:'pointer'}}>{({ko:'닫기',en:'Close',ja:'閉じる',zh:'关闭'})[lang]||'닫기'}</button>
-              <button onClick={handleNlGenerate} disabled={!nlText.trim()||nlLoading} style={{flex:1,padding:'12px 18px',fontSize:14,fontWeight:700,background:(!nlText.trim()||nlLoading)?'#e0d9d0':'#c8856a',color:'#fff',border:'none',borderRadius:12,cursor:(!nlText.trim()||nlLoading)?'default':'pointer'}}>{nlLoading?(({ko:'생성 중...',en:'Generating...',ja:'生成中...',zh:'生成中...'})[lang]||'생성 중...'):(({ko:'코스 만들기',en:'Create',ja:'作成',zh:'创建'})[lang]||'코스 만들기')}</button>
-            </div>
-          </div>
-        </div>
-      )}
       {/* ===== 임시 데이터 추출 도구 (추출 끝나면 이 블록 + extractTick state 삭제) ===== */}
       {selectedCity && (() => {
         const ex = JSON.parse(localStorage.getItem('atlas_extract')||'{}')
@@ -3703,26 +3499,6 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
           </div>
         )
       })()}
-        {!selectedCountry && !showCoursePlanner && (
-        <div style={{position:'absolute',bottom:isMobile?'calc(56px + 5vh)':84,left:'50%',transform:'translateX(-50%)',zIndex:1001,display:'flex',flexDirection:'column',alignItems:'center',gap:10}}>
-          {guideList.length > 0 && (
-            <div style={{display:'flex',flexWrap:'wrap',gap:8,justifyContent:'center',maxWidth:isMobile?'92vw':460}}>
-              {guideList.slice(0,8).map(entry => (
-                <span key={entry.id} style={{display:'inline-flex',alignItems:'center',gap:6,padding:'6px 8px 6px 12px',fontSize:12,fontWeight:600,background:'rgba(255,255,255,.92)',color:'#5a5048',border:'1px solid #e0d9d0',borderRadius:20,boxShadow:'0 2px 8px rgba(0,0,0,.12)',backdropFilter:'blur(8px)'}}>
-                  <span onClick={()=>openSavedGuide(entry)} style={{cursor:'pointer'}}>{getCityName(entry.cityName)} · {entry.days}{({ko:'일',en:'d',ja:'日',zh:'天'})[lang]||'일'}</span>
-                  <span onClick={()=>deleteSavedGuide(entry.id)} style={{cursor:'pointer',color:'#c0b8ae',fontSize:15,lineHeight:1,padding:'0 2px'}}>×</span>
-                </span>
-              ))}
-            </div>
-          )}
-          <div style={{display:'flex',gap:8,alignItems:'center'}}>
-            <button onClick={()=>{ setNlText(''); setNlOpen(true) }} title={({ko:'음성으로',en:'Voice',ja:'音声で',zh:'语音'})[lang]||'음성으로'} style={{width:isMobile?40:44,height:isMobile?40:44,display:'flex',alignItems:'center',justifyContent:'center',background:'rgba(255,255,255,.95)',color:'#c8856a',border:'1.5px solid #e0d9d0',borderRadius:'50%',cursor:'pointer',boxShadow:'0 4px 16px rgba(0,0,0,.18)',backdropFilter:'blur(8px)'}}>
-              <svg width={isMobile?18:20} height={isMobile?18:20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
-            </button>
-            <button onClick={()=>{ setNlText(''); setNlOpen(true) }} style={{padding:isMobile?'8px 14px':'9px 18px',fontSize:isMobile?12:13,fontWeight:700,background:'#c8856a',color:'#fff',border:'none',borderRadius:24,cursor:'pointer',boxShadow:'0 4px 16px rgba(200,133,106,.4)'}}>{({ko:'직접 입력',en:'Type',ja:'入力',zh:'输入'})[lang]||'직접 입력'}</button>
-          </div>
-        </div>
-      )}
       {!selectedCountry && (
         <div style={{position:'absolute',bottom:isMobile?12:24,left:'50%',transform:'translateX(-50%)',zIndex:1000,background:'rgba(255,255,255,.9)',backdropFilter:'blur(12px)',border:'1.5px solid rgba(255,255,255,.5)',borderRadius:40,padding:isMobile?'7px 14px':'9px 20px',fontSize:isMobile?10:12,color:'#475569',whiteSpace:'nowrap',boxShadow:'0 4px 20px rgba(0,0,0,.2)',pointerEvents:'none'}}>
           {t('hintMain')}
