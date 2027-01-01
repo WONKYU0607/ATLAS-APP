@@ -8,6 +8,7 @@ import { NE_URL, prepCountries, checkData } from './check'
 import { runLocate, locReport, needEnglish } from './locate'
 import { REMOVE, planRemove, applyRemove, FIX, planFix, applyFix } from './remove'
 import { io } from './write'
+import { planFood, applyFood } from './food'
 
 // ?cities=파리,쾰른 을 붙이면 그 도시만 시험한다(전체 결과와 따로 저장)
 const only = new URLSearchParams(location.search).get('cities')?.split(',').map(s => s.trim()).filter(Boolean) || null
@@ -40,6 +41,7 @@ const CheckText = ({ res }) => <details><summary>걸린 곳 전체 (글) {res.ro
 const LocText = ({ res }) => <details><summary>다시 볼 곳 전체 (글) {res.rows.length.toLocaleString()}</summary>
   <pre data-loc-text>{res.rows.map(r => [r.s === 'far' ? '다른 곳' : '못 찾음', r.cities, r.country, r.name, r.en, r.at, r.rev, r.far, r.weak, r.id].join('\t')).join('\n')}</pre></details>
 const RM_STATE = { todo: '앱 목록에 보임', done: '빠짐', missing: '저장된 목록에 없음' }
+const FOOD_STATE = { todo: '서버에 비어 있음', done: '채움', has: '서버에 이미 있음 (건드리지 않음)', missing: '서버 문서 없음' }
 const FIX_STATE = { todo: '고치기 전', done: '고침', changed: '확인 뒤 바뀜 (건드리지 않음)', missing: '저장된 목록에 없음' }
 const NeedEnText = ({ rows }) => <details><summary>영어 이름이 없는 외국 관광지 (글) {rows.length.toLocaleString()}</summary>
   <pre data-need-en>{rows.map((r, i) => [i + 1, r.name, r.city, r.country, r.at].join('\t')).join('\n')}</pre></details>
@@ -53,6 +55,7 @@ function App() {
   const [, tick] = useState(0)
   const stop = useRef(false), lock = useRef(null)
   const [user, setUser] = useState(undefined), [rm, setRm] = useState(null), [fx, setFx] = useState(null), [rmMsg, setRmMsg] = useState('')
+  const [fd, setFd] = useState(null), [fdMsg, setFdMsg] = useState('')
   useEffect(() => io.onLogin(u => setUser(u || null)), [])
 
   useEffect(() => { (async () => {
@@ -163,13 +166,31 @@ function App() {
       say(r1.failed.length || r2.failed.length || left ? `하지 못한 곳이 있습니다 (${left}곳). 앱에 로그인돼 있는지 확인하고 다시 누르세요.${r2.failed.length ? ' ' + r2.failed.join(' / ') : ''}` : `${todo.length}곳을 빼고 ${ftodo.length}곳의 좌표를 고쳤습니다. 다시 읽어 확인했습니다.`)
     } catch (e) { say('멈췄습니다: ' + (e.message || e)) }
   })
+  // 7번: 이 브라우저에 남은 음식 글로 서버의 빈 음식 칸만 채운다 (이미 있는 글은 안 건드림)
+  const fillFood = () => work('food', async () => {
+    const say = setFdMsg
+    try {
+      say('이 브라우저의 음식 글과 서버를 대조하는 중')
+      const plan = await planFood(io.get)
+      setFd(plan)
+      const todo = plan.filter(r => r.state === 'todo')
+      if (!plan.length) return say('이 브라우저에 남은 음식 글이 없습니다. 데이터 작업을 하던 크롬에서 눌러 보세요.')
+      if (!todo.length) return say(`이 브라우저의 음식 글 ${plan.length}곳은 서버에 이미 다 있습니다.`)
+      if (!confirm(`서버의 빈 음식 칸 ${todo.length}곳을 이 브라우저에 남은 글로 채웁니다.\n\n${todo.map(r => r.city).join(', ')}`)) return say('취소했습니다.')
+      say('채우는 중')
+      const r = await applyFood(todo, io)
+      setFd(plan.map(x => r.after.find(a => a.country === x.country && a.city === x.city) || x))
+      const done = r.after.filter(x => x.state === 'done').length, left = r.after.filter(x => x.state === 'todo').length
+      say(r.failed.length || left ? `채우지 못한 곳이 있습니다 (${left}곳). 앱에 로그인돼 있는지 확인하고 다시 누르세요.${r.failed.length ? ' ' + r.failed.join(' / ') : ''}` : `${done}곳을 채웠습니다.`)
+    } catch (e) { say('멈췄습니다: ' + (e.message || e)) }
+  })
   const Stop = <button className="alt" onClick={() => { stop.current = true; setMsg('지금 하던 것까지만 하고 멈춥니다.') }}>멈추기</button>
   const State = ({ id }) => busy === id || (!busy && msg) ? <div className="state" role="status">{busy === id || !busy ? msg : ''}</div> : null
 
   return <main>
     <style>{css}</style>
     <h1>ATLAS 데이터 정리</h1>
-    <p className="sub">저장된 데이터를 읽기만 하고, 결과는 파일로 받습니다. 앱 데이터는 6번에서만 바뀝니다.{only ? ` 시험 중: ${only.join(', ')}` : ''}</p>
+    <p className="sub">저장된 데이터를 읽기만 하고, 결과는 파일로 받습니다. 앱 데이터는 6·7번에서만 바뀝니다.{only ? ` 시험 중: ${only.join(', ')}` : ''}</p>
 
     <section><h2>0. 한 번에 전체 검사</h2>
       <p>1번 백업(이미 했으면 건너뜀) → 2번 한국어 이름 찾기 → 4번 데이터 오류 검사 → 5번 위치 확인을 차례로 하고, 끝나면 검사 결과 파일을 저장합니다. 몇 시간 걸립니다. 이 탭을 화면에 띄워 둔 채 두세요(최소화하거나 PC가 잠들면 멈춥니다). 멈췄다가 다시 누르면 끝난 것은 건너뛰고 이어서 합니다. 데이터는 바꾸지 않습니다.</p>
@@ -235,6 +256,14 @@ function App() {
       <div className="row"><button disabled={!!busy || !user} onClick={remove}>{`빼기 ${REMOVE.length}곳 · 좌표 ${FIX.length}곳 고치기`}</button>
         <span className="state" style={{ margin: 0 }}>{user === undefined ? '로그인 확인 중' : user ? `로그인: ${user.email || '로그인됨'}` : '로그인 안 됨 — 같은 크롬에서 앱에 로그인한 뒤 이 페이지를 새로 고치세요'}</span></div>
       {rmMsg && <div className="state" role="status">{rmMsg}</div>}
+    </section>
+
+    <section><h2>7. 비어 있는 음식 글 채우기</h2>
+      <p>데이터 작업을 하던 크롬에서 누르세요. 앱은 도시를 열 때 음식 글을 미리 만들어 그 브라우저에만 저장했고, '추출'은 음식 탭을 열어 둔 글만 서버에 올려서, 음식 탭을 안 열고 추출한 도시는 서버 음식 칸이 비어 있습니다. 이 브라우저에 남은 글 중 서버 음식 칸이 빈 도시 것만 올리고, 이미 있는 글은 건드리지 않습니다. 새로 만들지 않으므로 AI 비용은 없습니다.</p>
+      <div className="row"><button disabled={!!busy || !user} onClick={fillFood}>이 브라우저에서 찾아 채우기</button>
+        <span className="state" style={{ margin: 0 }}>{user === undefined ? '로그인 확인 중' : user ? `로그인: ${user.email || '로그인됨'}` : '로그인 안 됨 — 같은 크롬에서 앱에 로그인한 뒤 이 페이지를 새로 고치세요'}</span></div>
+      {fdMsg && <div className="state" role="status">{fdMsg}</div>}
+      {fd && fd.length > 0 && <table><tbody>{fd.map(r => <tr key={r.country + r.city}><td>{r.city}</td><td>{FOOD_STATE[r.state] || ''}</td></tr>)}</tbody></table>}
     </section>
 
     <section><h2>결과 파일</h2>
