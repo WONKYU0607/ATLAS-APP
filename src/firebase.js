@@ -688,12 +688,14 @@ export const uploadAttractionsArchive = async (extractData, onProgress) => {
   for (const cityName of cities) {
     const d = extractData[cityName]
     const country = d.country || 'Unknown'
-    // 도시 문서: 소개글·음식문화
+    // 도시 문서: 소개글·음식문화 — 한국어 글이 있을 때만 씀. 비었거나(음식 탭을 안 열고 추출) 영어 화면 글이면
+    // 이미 저장된 한국어 글을 빈 값·영어로 덮어쓰지 않는다 (영어는 descEn·foodEn 칸, 데이터 정리 페이지 8번)
+    const ko = (v) => /[\uAC00-\uD7A3]/.test(typeof v === 'string' ? v : JSON.stringify(v ?? ''))
     const cityDoc = doc(db, 'countries', country, 'cities', cityName)
     await setDoc(cityDoc, stripUndefined({
       name: cityName,
-      desc: d.desc || '',
-      food: d.food || null,
+      ...(d.desc && ko(d.desc) ? { desc: d.desc } : {}),
+      ...(d.food?.dishes?.length && ko(d.food) ? { food: d.food } : {}),
       attractionCount: (d.attractions || []).length,
       updatedAt: Date.now()
     }), { merge: true })

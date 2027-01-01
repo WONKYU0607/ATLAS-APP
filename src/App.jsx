@@ -47,6 +47,8 @@ const flagToIso = (e) => {
 // 관광지 목록(cityCache·localStorage·제외 목록 열쇠)은 언어와 상관없이 한 벌: 한국어 화면에서 정리한 `${도시}_ko`를 영어 화면도 같이 씀.
 // (수집 검색은 원래 영어로 고정이라 데이터는 언어 무관. 이름·주소만 언어별 파일로 바꿔 보여줌)
 const ATTR_LANG = 'ko'
+// 한글이 들어 있는지 (문자열이 아니면 JSON으로 바꿔 검사)
+const hasHangul = (v) => /[\uAC00-\uD7A3\u3131-\u318E]/.test(typeof v === 'string' ? v : JSON.stringify(v ?? ''))
 const normLang = (l) => (l === 'ko' || l === 'en') ? l : (l ? 'en' : 'ko')
 const guessCountryFromLocale = () => {
   try {
@@ -2481,25 +2483,35 @@ function App() {
   }
 
   // 음식 문화 AI 생성 (localStorage 캐싱)
+  // 저장된 음식 글 찾기 (AI 호출 없음): 기기 저장소 → 추출 데이터(한국어 food / 영어 foodEn) → 공용 캐시
+  // 영어 화면에서는 한국어가 든 글을 쓰지 않는다 (예전에 영어 화면이 추출 데이터의 한국어 글을 기기 저장소 _en 칸에 넣어 둔 것 포함)
+  const readFoodCache = async (city) => {
+    const cityKey = city._koName || city.name
+    const cacheKey = `foodCulture3_${cityKey}_${lang}`
+    const usable = (f) => !!f && (lang === 'ko' || !hasHangul(f))
+    try {
+      const cached = localStorage.getItem(cacheKey)
+      if (cached) { const p = JSON.parse(cached); if (usable(p)) return p; localStorage.removeItem(cacheKey) }
+    } catch {}
+    // 추출 데이터 계층(countries/{국가}/cities/{도시}) — Firebase 콘솔에서 직접 수정한 내용 반영 (cityCache보다 우선)
+    try {
+      const cdoc = await getCityDoc(city.countryEn || 'Unknown', cityKey)
+      const f = lang === 'ko' ? cdoc?.food : cdoc?.foodEn
+      if (usable(f)) { try { localStorage.setItem(cacheKey, JSON.stringify(f)) } catch {}; return f }
+    } catch {}
+    // Firestore 공용 캐시 (다른 사용자가 이미 생성한 것)
+    try {
+      const fc = await getCityCache(`${cityKey}_${lang}`)
+      if (usable(fc?.food)) { try { localStorage.setItem(cacheKey, JSON.stringify(fc.food)) } catch {}; return fc.food }
+    } catch {}
+    return null
+  }
   const fetchFoodCulture = async (city, returnOnly = false) => {
     const cityKey = city._koName || city.name
     const cacheKey = `foodCulture3_${cityKey}_${lang}`
-    // 1) localStorage (같은 기기)
-    try {
-      const cached = localStorage.getItem(cacheKey)
-      if (cached) { const p = JSON.parse(cached); if (returnOnly) return p; setFoodCulture(p); return }
-    } catch {}
-    // 2) 추출 데이터 계층(countries/{국가}/cities/{도시})의 food — Firebase 콘솔에서 직접 수정한 내용 반영 (cityCache보다 우선)
-    try {
-      const cdoc = await getCityDoc(city.countryEn || 'Unknown', cityKey)
-      if (cdoc?.food) { if (returnOnly) return cdoc.food; setFoodCulture(cdoc.food); try { localStorage.setItem(cacheKey, JSON.stringify(cdoc.food)) } catch {}; return }
-    } catch {}
-    // 3) Firestore 공용 캐시 (다른 사용자가 이미 생성한 것)
+    const hit = await readFoodCache(city)
+    if (hit) { if (returnOnly) return hit; setFoodCulture(hit); return }
     const fsKey = `${cityKey}_${lang}`
-    try {
-      const fc = await getCityCache(fsKey)
-      if (fc?.food) { if (returnOnly) return fc.food; setFoodCulture(fc.food); try { localStorage.setItem(cacheKey, JSON.stringify(fc.food)) } catch {}; return }
-    } catch {}
 
     if (!returnOnly) { setLoadingFoodCulture(true); setFoodCulture(null) }
     const cityName = getCityName(cityKey) || city.name
@@ -2548,7 +2560,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
     if (!city) return
     const cityKey = city._koName || city.name
     const cacheKey = `foodCulture3_${cityKey}_${lang}`
-    try { if (localStorage.getItem(cacheKey)) return } catch {}  // 이미 캐시 있으면 스킵
+    if (await readFoodCache(city)) return   // 저장된 글(기기·추출 데이터·공용 캐시)이 있으면 AI를 부르지 않음
     const cityName = getCityName(cityKey) || city.name
     const countryName = city.countryEn || 'its country'
     const langName = lang === 'ko' ? '한국어' : lang === 'ja' ? '日本語' : lang === 'zh' ? '中文' : 'English'
@@ -2569,6 +2581,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
       const txt = (data.text || '').trim().replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim()
       const parsed = JSON.parse(txt)
       try { localStorage.setItem(cacheKey, JSON.stringify(parsed)) } catch {}
+      setCityCache(`${cityKey}_${lang}`, { food: parsed })   // 공용 캐시에도 저장 → 다른 기기에서 다시 만들지 않음
     } catch {}  // prefetch 실패는 조용히 무시 (탭 누를 때 정식 fetch가 재시도)
   }
 
@@ -2590,18 +2603,20 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
   }
   const fetchCityDescription = async (cityKey, countryEn, lng) => {
     const cacheKey = `atlas_citydesc_${cityKey}_${lng}`
+    const usable = (t) => !!t && (lng === 'ko' || !hasHangul(t))   // 영어 화면에서는 한국어 글을 안 씀
     // 1) localStorage (같은 기기 재방문)
-    try { const c = localStorage.getItem(cacheKey); if (c) return c } catch {}
-    // 2) 추출 데이터 계층(countries/{국가}/cities/{도시})의 desc — Firebase 콘솔에서 직접 수정한 내용 반영
+    try { const c = localStorage.getItem(cacheKey); if (usable(c)) return c; if (c) localStorage.removeItem(cacheKey) } catch {}
+    // 2) 추출 데이터 계층(countries/{국가}/cities/{도시})의 desc(한국어) / descEn(영어) — Firebase 콘솔에서 직접 수정한 내용 반영
     try {
       const cdoc = await getCityDoc(countryEn || 'Unknown', cityKey)
-      if (cdoc?.desc) { try { localStorage.setItem(cacheKey, cdoc.desc) } catch {}; return cdoc.desc }
+      const d = lng === 'ko' ? cdoc?.desc : cdoc?.descEn
+      if (usable(d)) { try { localStorage.setItem(cacheKey, d) } catch {}; return d }
     } catch {}
     // 3) Firestore 공용 캐시 (다른 사용자가 이미 생성한 것)
     const fsKey = `${cityKey}_${lng}`
     try {
       const cached = await getCityCache(fsKey)
-      if (cached?.desc) { try { localStorage.setItem(cacheKey, cached.desc) } catch {}; return cached.desc }
+      if (usable(cached?.desc)) { try { localStorage.setItem(cacheKey, cached.desc) } catch {}; return cached.desc }
     } catch {}
     // 3) Gemini 생성
     const langName = lng === 'ja' ? '日本語' : lng === 'zh' ? '中文(简体)' : lng === 'en' ? 'English' : '한국어'
@@ -2624,6 +2639,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
       // 소개글은 AI로 생성 (정적/제네릭 대신) — 캐시 있으면 즉시, 없으면 비워두고 아래서 생성
       let cachedDesc = null
       try { cachedDesc = localStorage.getItem(`atlas_citydesc_${cityKey}_${lang}`) } catch {}
+      if (lang !== 'ko' && hasHangul(cachedDesc)) cachedDesc = null   // 영어 화면에 남은 예전 한국어 글은 버리고 다시 읽음
       base.description = cachedDesc || ''
       setCityData(base)
       setLoading(false)

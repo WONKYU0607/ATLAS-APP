@@ -52,7 +52,9 @@ export default async function handler(req, res) {
         await new Promise(r => setTimeout(r, 800 * (attempt + 1)))
         continue
       }
-      return res.status(200).json({ text })
+      // usage: 토큰 수만 (데이터 정리 페이지 8번이 비용을 재는 데 씀)
+      const u = data?.usageMetadata || {}
+      return res.status(200).json({ text, usage: { promptTokenCount: u.promptTokenCount || 0, candidatesTokenCount: u.candidatesTokenCount || 0, thoughtsTokenCount: u.thoughtsTokenCount || 0 } })
     }
     return res.status(200).json({ text: '', error: last?.error?.message || 'max retries exceeded', code: last?.error?.code || last?.status })
   } catch (e) {
