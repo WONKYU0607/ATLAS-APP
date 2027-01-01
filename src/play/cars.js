@@ -56,3 +56,13 @@ export function bus(color=0x2c62b8,no='103',dest='잠실'){const g=new T.Group()
  for(const s of[1,-1]){const o=add(g,new T.PlaneGeometry(1.1,.55),new T.MeshStandardMaterial({map:big,transparent:true,roughness:.6}),s>0?-3.9:3.1,.84,s*(W+.012));o.castShadow=false;if(s<0)o.rotation.y=Math.PI}
  add(g,box(.03,.12,1.5),blk,h+.01,.5,0);add(g,loft([[-2.6,3.1,3.4,.75,.1],[-2.3,3.1,3.45,.8,.1],[0,3.1,3.45,.8,.1],[.4,3.1,3.36,.75,.1]],6,{N:16,M:32}),mat(0xe9edf0));
  return g}
+
+export function truck(color=0x3c5f8a,box_=1){const g=new T.Group(),P=paint(color),G=glass(),L=5.1,h=L/2,W=.87;
+ add(g,loft([[.72,.55,1.35,W*.96,.03],[.8,.5,1.9,W,.06],[1.5,.48,1.98,W,.09],[2.1,.48,1.85,W,.10],[2.38,.48,1.25,W*.98,.05],[h,.52,1.05,W*.92,.03]],7,{N:30,M:44}),P);
+ add(g,loft([[1.75,1.28,1.84,W*.97,.09],[2.2,1.24,1.72,W*.95,.1],[2.44,1.2,1.3,W*.9,.05]],7,{N:16,M:40}),G);for(const s of[1,-1]){add(g,box(.95,.5,.03),G,1.42,1.56,s*W*.955);add(g,new T.SphereGeometry(.1,10,8).scale(.5,1.3,1),blk,2.2,1.5,s*(W+.12));const hl=add(g,box(.05,.17,.3),head,h-.02,.86,s*W*.66);add(g,box(.05,.2,.16),tail,-h-.01,.78,s*W*.86);for(const x of[1.72,-1.45])wheel(g,x,s*(W-.12),.33,.2)}
+ add(g,box(3.3,.16,W*2),blk,-.92,.72,0);if(box_)add(g,box(3.2,1.65,W*2.06),mat(0xdcdad4,{roughness:.6}),-.95,1.63,0);else{for(const s of[1,-1])add(g,box(3.2,.36,.05),P,-.95,.98,s*W);add(g,box(.05,.36,W*2),P,-2.54,.98,0);add(g,box(1.1,.6,1.1),mat(0x8a6c45),-.6,1.1,.1);add(g,box(.9,.45,.8),mat(0x9b8a70),-1.7,1.03,-.2)}
+ add(g,box(.05,.14,W*1.5),blk,h-.01,.6,0);return g}
+export function van(color=0xe9e9e6){const g=new T.Group(),P=paint(color),G=glass(),h=2.5,W=.97;
+ add(g,loft([[-h,.5,1.9,W*.94,.05],[-h+.12,.34,1.98,W,.07],[0,.32,2.02,W,.08],[1.1,.32,1.98,W,.1],[1.75,.32,1.5,W,.1],[2.2,.34,1.14,W*.97,.07],[h,.4,.92,W*.88,.05]],6,{N:50,M:48}),P);
+ add(g,loft([[1.1,1.16,1.9,W*.95,.1],[1.5,1.14,1.66,W*.95,.1],[1.95,1.12,1.3,W*.9,.06]],6,{N:16,M:40}),G);for(const s of[1,-1]){add(g,box(2.9,.5,.03),G,-.55,1.5,s*W*.965);for(const x of[-1.5,-.3,.7])add(g,box(.06,.5,.03),P,x,1.5,s*W*.975);add(g,new T.SphereGeometry(.11,10,8).scale(.6,.8,1),P,1.35,1.2,s*(W+.1));add(g,box(.06,.14,.34),head,h-.09,.84,s*W*.64);add(g,box(.05,.42,.14),tail,-h-.005,1.15,s*W*.84);for(const x of[1.6,-1.5])wheel(g,x,s*(W-.12),.36,.22)}
+ add(g,box(.05,.16,W*1.3),blk,h-.02,.55,0);return g}

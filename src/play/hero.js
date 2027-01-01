@@ -11,7 +11,8 @@ export function rig(model){model.updateMatrixWorld(true);const p=[],n=[],c=[],si
   const g=x.geometry.index?x.geometry.toNonIndexed():x.geometry,P=g.attributes.position,N=g.attributes.normal,M=x.matrixWorld,NM=new T.Matrix3().getNormalMatrix(M),v=new T.Vector3(),w=new T.Vector3(),C=x.material.color;
   for(let i=0;i<P.count;i++){v.fromBufferAttribute(P,i).applyMatrix4(M);w.fromBufferAttribute(N,i).applyMatrix3(NM).normalize();p.push(v.x,v.y,v.z);n.push(w.x,w.y,w.z);c.push(C.r,C.g,C.b);const a=W(part,v);si.push(id[a[0][0]],a[1]?id[a[1][0]]:0,0,0);sw.push(a[0][1],a[1]?a[1][1]:0,0,0)}});
  const g=new T.BufferGeometry();for(const[k,a,s]of[['position',p,3],['normal',n,3],['color',c,3],['skinWeight',sw,4]])g.setAttribute(k,new T.Float32BufferAttribute(a,s));g.setAttribute('skinIndex',new T.Uint16BufferAttribute(si,4));
- const B={};for(const k of names){B[k]=new T.Bone();const q=BP[k],r=PAR[k]?BP[PAR[k]]:[0,0,0];B[k].position.set(q[0]-r[0],q[1]-r[1],q[2]-r[2]);if(PAR[k])B[PAR[k]].add(B[k])}
+ return bones(g)}
+export function bones(g){const B={};for(const k of names){B[k]=new T.Bone();const q=BP[k],r=PAR[k]?BP[PAR[k]]:[0,0,0];B[k].position.set(q[0]-r[0],q[1]-r[1],q[2]-r[2]);if(PAR[k])B[PAR[k]].add(B[k])}
  const m=new T.SkinnedMesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));m.add(B.hips);m.updateMatrixWorld(true);m.bind(new T.Skeleton(names.map(k=>B[k])));m.castShadow=m.receiveShadow=true;m.frustumCulled=false;
  return{mesh:m,B,ph:0,air:0,land:0,run:0,amp:0,lean:0,roll:0,t:0}}
 const L1=.4,L2=.4; // 허벅지, 정강이 길이

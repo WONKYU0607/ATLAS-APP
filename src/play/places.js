@@ -4,7 +4,7 @@ const BASE = 'https://firestore.googleapis.com/v1/projects/atlas-travel-7a977/da
 const dec = (v) => { if (!v) return null; if ('stringValue' in v) return v.stringValue; if ('integerValue' in v) return +v.integerValue; if ('doubleValue' in v) return v.doubleValue; if ('booleanValue' in v) return v.booleanValue; if ('arrayValue' in v) return (v.arrayValue.values || []).map(dec); if ('mapValue' in v) { const o = {}; for (const k in v.mapValue.fields || {}) o[k] = dec(v.mapValue.fields[k]); return o } return null }
 const get = async (path, mask = []) => { const r = await fetch(BASE + path.split('/').map(encodeURIComponent).join('/') + (mask.length ? '?' + mask.map(m => 'mask.fieldPaths=' + m).join('&') : '')); if (r.status === 404) return {}; if (!r.ok) throw new Error('HTTP ' + r.status); const j = await r.json(), o = {}; for (const k in j.fields || {}) o[k] = dec(j.fields[k]); return o }
 export const CITIES = [
-  { name: '서울', country: 'South Korea', lat: 37.57, lng: 126.98, style: 'kr', pin: /롯데월드타워|lotte world tower|서울스카이|seoul sky/i, start: { name: '롯데월드타워', lat: 37.5126, lng: 127.1026 } },
+  { name: '서울', country: 'South Korea', lat: 37.57, lng: 126.98, style: 'kr', bus: '잠실', pin: /롯데월드타워|lotte world tower|서울스카이|seoul sky/i, start: { name: '롯데월드타워', lat: 37.5126, lng: 127.1026 } },
   { name: '로스앤젤레스', country: 'United States of America', lat: 34.05, lng: -118.24, style: 'us', pin: /hollywood walk|명예의 거리/i, start: { name: '할리우드 명예의 거리', lat: 34.1016, lng: -118.3350 } },
 ]
 let names = null, excl = null
