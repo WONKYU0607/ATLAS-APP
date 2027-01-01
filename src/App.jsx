@@ -1288,134 +1288,6 @@ function App() {
   }
 
   // ── 코스 다운로드 (PPT / Word) ──
-  const downloadCoursePPT = async () => {
-    if (!window.PptxGenJS) {
-      const script = document.createElement('script')
-      script.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'
-      document.head.appendChild(script)
-      await new Promise((res, rej) => { script.onload = res; script.onerror = rej })
-    }
-    const pptx = new window.PptxGenJS()
-    pptx.layout = 'LAYOUT_WIDE'
-    pptx.author = 'ATLAS Travel Explorer'
-    const cityNames = [...new Set(courseDays.flatMap(d => d.items.map(i => getCourseItemCity(i))))]
-    const dateRange = courseTripStart ? `${formatDate(getDayDate(0))} – ${formatDate(getDayDate(courseDays.length-1))}` : ''
-    const transportLabel = courseTransport === 'transit' ? (lang==='ko'?'대중교통':'Transit') : courseTransport === 'walking' ? (lang==='ko'?'도보':'Walking') : (lang==='ko'?'차량':'Driving')
-
-    // ── 색상 팔레트 ──
-    const ACCENT = 'c8856a', NAVY = '0f172a', NAVY2 = '1e293b', MUTED = '94a3b8'
-
-    // ── 표지 (밝은 페리윙클 테마) ──
-    const COVER_BG = 'B4C7E7', COVER_DARK = '111827', COVER_SLATE = '334155', CARD_FILL = 'D6D6D6', CARD_BORDER = 'AEB6C4', OV_TEXT = '1F2937'
-    const cover = pptx.addSlide()
-    cover.background = { color: COVER_BG }
-    cover.addText('ATLAS', { x: 0.7, y: 1.05, w: 10, fontSize: 13, color: ACCENT, fontFace: 'Arial', bold: true, charSpacing: 14 })
-    cover.addText(cityNames.join('  ·  '), { x: 0.7, y: 1.55, w: 11.8, h: 1.3, fontSize: 38, color: COVER_DARK, fontFace: 'Arial', bold: true, lineSpacingMultiple: 1.1, valign: 'top' })
-    cover.addText(lang==='ko'?'여행 일정표':'Travel Itinerary', { x: 0.72, y: 2.95, w: 10, fontSize: 17, color: COVER_SLATE, fontFace: 'Arial' })
-
-    // 통계 카드 3개
-    const stats = [
-      { label: lang==='ko'?'기간':'DURATION', value: dateRange || `${courseDays.length} ${lang==='ko'?'일':'days'}` },
-      { label: lang==='ko'?'장소':'PLACES', value: `${courseItems.length} ${lang==='ko'?'곳':'spots'}` },
-      { label: lang==='ko'?'이동수단':'TRANSPORT', value: transportLabel },
-    ]
-    const cardW = 3.7, cardGap = 0.3, cardY = 3.75, cardH = 1.05
-    stats.forEach((s, i) => {
-      const cx = 0.7 + i * (cardW + cardGap)
-      cover.addShape(pptx.shapes.ROUNDED_RECTANGLE, { x: cx, y: cardY, w: cardW, h: cardH, fill: { color: CARD_FILL }, line: { color: CARD_BORDER, width: 0.5 }, rectRadius: 0.08 })
-      cover.addText([
-        { text: s.label, options: { fontSize: 9, color: ACCENT, bold: true, charSpacing: 2, breakLine: true } },
-        { text: s.value, options: { fontSize: 14, color: COVER_DARK, bold: true } },
-      ], { x: cx, y: cardY, w: cardW, h: cardH, align: 'center', valign: 'middle', fontFace: 'Arial', lineSpacingMultiple: 1.3 })
-    })
-
-    // 전체 일정 한눈에 보기 (최대 6일) — 헤딩+줄을 한 박스로 (겹침 방지)
-    const ovY = cardY + cardH + 0.4
-    const ovLines = courseDays.slice(0, 6).map((day, di) => {
-      const cs = [...new Set(day.items.map(i => getCourseItemCity(i)))].join(', ')
-      const dt = courseTripStart ? formatDate(getDayDate(di)) : ''
-      return `Day ${di + 1}    ${dt ? dt + '    ' : ''}${cs}`
-    })
-    if (courseDays.length > 6) ovLines.push(`+ ${courseDays.length - 6} ${lang==='ko'?'일 더':'more days'}`)
-    const ovRuns = [
-      { text: lang==='ko'?'전체 일정':'ITINERARY', options: { fontSize: 10, color: COVER_SLATE, bold: true, charSpacing: 2, breakLine: true } },
-      { text: '', options: { fontSize: 6, breakLine: true } },
-      ...ovLines.map(l => ({ text: l, options: { fontSize: 11, color: OV_TEXT, breakLine: true } })),
-    ]
-    cover.addText(ovRuns, { x: 0.72, y: ovY, w: 12, h: 2.3, fontFace: 'Arial', valign: 'top', lineSpacingMultiple: 1.4 })
-
-    cover.addText('ATLAS World Travel Explorer', { x: 0.7, y: 7.12, w: 10, fontSize: 9, color: '475569', fontFace: 'Arial' })
-
-    // ── Day별 슬라이드 ──
-    courseDays.forEach((day, di) => {
-      const slide = pptx.addSlide()
-      slide.background = { color: 'FFFFFF' }
-
-      // 상단 컬러 바
-      slide.addShape(pptx.shapes.RECTANGLE, { x: 0, y: 0, w: 13.33, h: 0.08, fill: { color: 'c8856a' } })
-
-      // Day 헤더 배경
-      slide.addShape(pptx.shapes.RECTANGLE, { x: 0, y: 0.08, w: 13.33, h: 0.75, fill: { color: 'faf8f5' } })
-
-      // 그 날 도시 (단일이면 헤더에 표시 + 표에서 도시 컬럼 생략)
-      const dayCities = [...new Set(day.items.map(i => getCourseItemCity(i)))]
-      const singleCity = dayCities.length === 1
-      slide.addText([
-        { text: `Day ${di + 1}`, options: { fontSize: 24, color: 'c8856a', bold: true } },
-        ...(singleCity ? [{ text: `    ${dayCities[0]}`, options: { fontSize: 15, color: '1a1714', bold: true } }] : []),
-      ], { x: 0.6, y: 0.12, w: 8, h: 0.65, fontFace: 'Arial', valign: 'middle' })
-
-      const headerRight = []
-      if (courseTripStart) headerRight.push(formatDate(getDayDate(di)))
-      headerRight.push(`${day.items.length} ${lang==='ko'?'곳':'places'}`)
-      slide.addText(headerRight.join('   ·   '), { x: 6.5, y: 0.12, w: 6.2, h: 0.65, fontSize: 11, color: '1F2937', fontFace: 'Arial', align: 'right', valign: 'middle' })
-
-      // 테이블 — 행 높이를 장소 수에 맞게 자동 조절
-      const itemCount = day.items.length
-      const maxH = 6.2 // 테이블 최대 높이
-      const headerH = 0.32
-      const rowH = Math.min(0.6, Math.max(0.35, (maxH - headerH) / itemCount))
-
-      const hOpt = { fill: { color: ACCENT }, color: 'FFFFFF', bold: true, fontSize: 9, valign: 'middle' }
-      const rows = []
-      rows.push([
-        { text: '#', options: { ...hOpt, align: 'center' } },
-        { text: lang==='ko'?'장소':'Place', options: { ...hOpt } },
-        ...(singleCity ? [] : [{ text: lang==='ko'?'도시':'City', options: { ...hOpt } }]),
-        { text: lang==='ko'?'별점':'Rating', options: { ...hOpt, align: 'center' } },
-      ])
-
-      day.items.forEach((item, idx) => {
-        const bgColor = idx % 2 === 0 ? 'FFFFFF' : 'faf8f5'
-        const fs = itemCount > 8 ? 9 : 11
-
-        rows.push([
-          { text: `${idx + 1}`, options: { fill: { color: bgColor }, color: ACCENT, bold: true, fontSize: fs, align: 'center', valign: 'middle' } },
-          { text: getCourseItemName(item), options: { fill: { color: bgColor }, color: '1a1714', bold: true, fontSize: fs, valign: 'middle' } },
-          ...(singleCity ? [] : [{ text: getCourseItemCity(item), options: { fill: { color: bgColor }, color: '1F2937', fontSize: fs - 1, valign: 'middle' } }]),
-          { text: item.rating ? `★ ${item.rating}` : '-', options: { fill: { color: bgColor }, color: item.rating ? 'b45309' : '94a3b8', fontSize: fs - 1, align: 'center', bold: !!item.rating, valign: 'middle' } },
-        ])
-      })
-
-      slide.addTable(rows, {
-        x: 0.4, y: 1.05, w: 12.5,
-        border: { type: 'solid', pt: 0.5, color: 'e8e2d8' },
-        colW: singleCity ? [0.5, 10.6, 1.4] : [0.5, 7.6, 3.2, 1.2],
-        rowH: [headerH, ...day.items.map(() => rowH)],
-        fontFace: 'Arial',
-        valign: 'middle',
-        autoPage: false,
-      })
-
-      // 하단 워터마크 + 페이지
-      slide.addText('ATLAS World Travel Explorer', { x: 0.5, y: 7.05, w: 8, fontSize: 8, color: 'b0a89e', fontFace: 'Arial' })
-      slide.addText(`Day ${di + 1} / ${courseDays.length}`, { x: 9, y: 7.05, w: 3.8, fontSize: 8, color: 'b0a89e', fontFace: 'Arial', align: 'right' })
-    })
-
-    pptx.writeFile({ fileName: `ATLAS_${cityNames[0]||'Trip'}_${courseDays.length}Days.pptx` })
-  }
-
-
   // Load world GeoJSON (110m 고정, 남극 날짜변경선 ring 제거)
   useEffect(() => {
     const load110m = () => fetch('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson')
@@ -3168,7 +3040,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                               <span style={{fontSize:10,width:24,height:24,borderRadius:6,background:f.type==='hotspot'?'#f5f0ea':'#eef5ea',display:'flex',alignItems:'center',justifyContent:'center',fontWeight:700,color:f.type==='hotspot'?'#c8856a':'#6fa870'}}>{f.type==='hotspot'?'H':'F'}</span>
                               <div style={{flex:1,minWidth:0}}>
                                 <div style={{fontSize:12,fontWeight:600,color:'#1a1714',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{placeName(f.place_id, lang) || (f.place_id && hotspots.find(p=>p.place_id===f.place_id))?.name || f.name}</div>
-                                <div style={{fontSize:10,color:'#9a8070'}}>{f.rating?` ${f.rating}`:''} {getCityName(f.cityName)||f.cityDisplayName||''}</div>
+                                <div style={{fontSize:10,color:'#9a8070'}}>{getCityName(f.cityName)||f.cityDisplayName||''}</div>
                               </div>
                               <button onClick={e=>{e.preventDefault();e.stopPropagation();toggleFav(f)}} style={{background:'none',border:'none',color:'#9a8070',fontSize:13,cursor:'pointer',padding:2}}>✕</button>
                             </a>
@@ -4183,12 +4055,10 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                                   )}
                                   <div style={{flex:1,minWidth:0}}>
                                     <div style={{fontSize:13.5,fontWeight:700,color:'#1a1714',marginBottom:3,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{spotName(place)}</div>
-                                    {place.rating && (
-                                      <div style={{display:'flex',alignItems:'center',gap:5,marginBottom:3}}>
-                                        <span style={{fontSize:11.5,color:'#c8a870',fontWeight:600}}>★ {place.rating}</span>
-                                        {place.user_ratings_total && <span style={{fontSize:9,color:'#c8b8a8'}}>({place.user_ratings_total.toLocaleString()})</span>}
-                                      </div>
-                                    )}
+                                    {/* 구글 별점·리뷰 수 대신 순위(목록이 이미 인기순) */}
+                                    <div style={{display:'flex',alignItems:'center',gap:5,marginBottom:3}}>
+                                      <span style={{fontSize:11.5,color:'#c8a870',fontWeight:600}}>{lang==='ko'?`${idx+1}위`:`#${idx+1}`}</span>
+                                    </div>
                                     {spotAddr(place) && <div style={{fontSize:10,color:'#b0a89e',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{spotAddr(place)}</div>}
                                     {place.opening_hours && (
                                       <div style={{fontSize:9,color:place.opening_hours.open_now?'#6fa870':'#c07060',fontWeight:600,marginTop:3}}>
@@ -4510,11 +4380,6 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                 </div>
               </div>
               <div style={{display:'flex',gap:6,alignItems:'center'}}>
-                <button onClick={downloadCoursePPT}
-                  style={{padding:'5px 10px',borderRadius:6,border:'1px solid #e0d9d0',background:'#faf8f5',fontSize:11,fontWeight:600,color:'#1a1714',cursor:'pointer',transition:'all .15s',display:'flex',alignItems:'center',gap:3}}
-                  onMouseEnter={e=>{e.currentTarget.style.background='#f0ebe4'}}
-                  onMouseLeave={e=>{e.currentTarget.style.background='#faf8f5'}}
-                >{t('courseDownloadPPT')}</button>
                 <button onClick={()=>{
                   if (!currentUser) { setShowLoginModal(true); return }
                   if (courseItems.length === 0) return
@@ -4682,7 +4547,6 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                             <div style={{fontSize:13,fontWeight:600,color:'#1a1714',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{getCourseItemName(item)}</div>
                             <div style={{display:'flex',alignItems:'center',gap:5,marginTop:3}}>
                               <span style={{fontSize:10,color:'#1a1714',fontWeight:500}}>{getCourseItemCity(item)}</span>
-                              {item.rating && <span style={{fontSize:9,color:'#d97706'}}>★{item.rating}</span>}
                             </div>
                           </div>
                           {/* 이동 버튼 → 데스크탑: 구글맵 / 모바일: 도시 패널 */}
