@@ -10,6 +10,33 @@ export const PRICE = { in: 0.10, out: 0.40 }            // gemini-2.5-flash-lite
 const HANGUL = /[\uAC00-\uD7A3\u3131-\u318E]/
 export const hasKo = (v) => HANGUL.test(typeof v === 'string' ? v : JSON.stringify(v ?? ''))
 const path = (country, city) => `countries/${country}/cities/${city}`
+const sleep = (ms) => new Promise(r => setTimeout(r, ms))
+
+// AI 요청 간격 맞추기: 지금 키는 무료 등급이라 분당 10회까지만 받음(넘으면 "Quota exceeded ... free_tier ... retry in Ns").
+// 요청 시작 간격을 gapMs 이상 벌리고, 한도 오류면 안내된 시간만큼 기다렸다 다시 보냄(실패로 안 셈).
+// 하루 한도 오류면 daily 표시를 단 오류를 던져 전체를 멈추게 함 — 다음 날 다시 누르면 남은 곳만 함
+export function makeAsk(raw, { gapMs = 6500, onWait = () => {} } = {}) {
+  let next = 0, dead = null                           // dead: 하루 한도에 걸린 뒤엔 줄 서 있던 요청도 보내지 않음
+  return async (prompt) => {
+    for (let q = 0; q < 6; q++) {
+      if (dead) throw dead
+      const now = Date.now(), at = Math.max(now, next); next = at + gapMs
+      if (at > now) await sleep(at - now)
+      if (dead) throw dead
+      const res = await raw(prompt)
+      const err = String(res?.error || '')
+      if (res?.code === 429 || /quota|rate.?limit|RESOURCE_EXHAUSTED/i.test(err)) {
+        if (/per.?day/i.test(err)) throw (dead = Object.assign(new Error('오늘 AI 사용량 한도를 다 썼습니다'), { daily: true }))
+        const sec = Number((err.match(/retry in ([\d.]+)\s*s/i) || [])[1]) || 60
+        onWait(sec, /free.?tier/i.test(err))
+        next = Math.max(next, Date.now() + sec * 1000 + 1000)
+        continue
+      }
+      return res
+    }
+    throw new Error('AI 사용량 제한이 풀리지 않습니다')
+  }
+}
 const enName = (city) => CITY_I18N[city]?.[0] || city.replace(/\([^()]*\)$/, '')
 
 // 옮길 원문: 한국어가 든 소개글·음식 글만
@@ -80,7 +107,8 @@ export function parseTr(text, src) {
 export async function translateOne(r, ask, tries = 3) {
   const use = { in: 0, out: 0, calls: 0 }; let last
   for (let i = 0; i < tries; i++) {
-    const res = await ask(promptOf(r))
+    let res
+    try { res = await ask(promptOf(r)) } catch (e) { throw Object.assign(e, { use }) }
     use.calls++; use.in += res?.usage?.promptTokenCount || 0; use.out += (res?.usage?.candidatesTokenCount || 0) + (res?.usage?.thoughtsTokenCount || 0)
     if (res?.error) { last = new Error(res.error); continue }
     try { return { ...parseTr(res.text, r.src), use } } catch (e) { last = e }
@@ -95,20 +123,20 @@ export async function sampleTr(rows, ask, n = 20) {
   const todo = rows.filter(r => r.state === 'todo')
   const step = Math.max(1, Math.floor(todo.length / n)), pick = []
   for (let i = 0; i < todo.length && pick.length < n; i += step) pick.push(todo[i])
-  const out = [], use = { in: 0, out: 0, calls: 0 }
+  const out = [], use = { in: 0, out: 0, calls: 0 }; let daily = false
   await pool(pick, 4, async (r) => {
     try { const t = await translateOne(r, ask); add(use, t.use); out.push({ r, t }) }
-    catch (e) { if (e.use) add(use, e.use); out.push({ r, err: e.message || String(e) }) }
-  })
+    catch (e) { if (e.use) add(use, e.use); if (e.daily) daily = true; out.push({ r, err: e.message || String(e) }) }
+  }, () => daily)
   const ok = out.filter(x => x.t).length
-  const per = ok ? costOf(use) / pick.length : 0
-  return { out: pick.map(r => out.find(x => x.r === r)), use, ok, per, total: per * todo.length, todo: todo.length }
+  const per = ok ? costOf(use) / ok : 0              // 성공한 곳 기준 한 곳당 비용 (실패한 요청은 토큰 수가 안 옴)
+  return { out: pick.map(r => out.find(x => x.r === r) || { r, err: '하지 않음 (멈춤)' }), use, ok, per, total: per * todo.length, todo: todo.length, daily }
 }
 const add = (a, b) => { a.in += b.in; a.out += b.out; a.calls += b.calls }
 
 // 전체: 쓰기 직전에 다시 읽어 원문이 그대로이고 아직 안 옮긴 곳만 descEn·foodEn·enSrc 칸만 씀. 쓴 뒤 다시 읽어 확인
 export async function applyTr(rows, io, ask, { size = 4, stop = () => false, onProgress = () => {} } = {}) {
-  const after = new Map(), failed = [], use = { in: 0, out: 0, calls: 0 }; let n = 0
+  const after = new Map(), failed = [], use = { in: 0, out: 0, calls: 0 }; let n = 0, daily = false
   await pool(rows, size, async (r) => {
     const k = r.country + '/' + r.city
     try {
@@ -124,8 +152,12 @@ export async function applyTr(rows, io, ask, { size = 4, stop = () => false, onP
       await io.update(path(r.country, r.city), fields)
       const d2 = await io.get(path(r.country, r.city))
       after.set(k, { ...x, state: d2 && isDone(d2, src) ? 'done' : 'todo' })
-    } catch (e) { if (e.use) add(use, e.use); failed.push(`${r.city}: ${e.message || e}`); after.set(k, { ...r, state: 'todo' }) }
+    } catch (e) {
+      if (e.use) add(use, e.use)
+      if (e.daily) daily = true; else failed.push(`${r.city}: ${e.message || e}`)
+      after.set(k, { ...r, state: 'todo' })
+    }
     finally { onProgress(++n, rows.length, use) }
-  }, stop)
-  return { after: rows.map(r => after.get(r.country + '/' + r.city) || r), failed, use }
+  }, () => stop() || daily)
+  return { after: rows.map(r => after.get(r.country + '/' + r.city) || r), failed, use, daily }
 }

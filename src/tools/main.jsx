@@ -9,7 +9,7 @@ import { runLocate, locReport, needEnglish } from './locate'
 import { REMOVE, planRemove, applyRemove, FIX, planFix, applyFix } from './remove'
 import { io } from './write'
 import { planFood, applyFood } from './food'
-import { planTr, sampleTr, applyTr, costOf } from './translate'
+import { planTr, sampleTr, applyTr, costOf, makeAsk } from './translate'
 
 // ?cities=파리,쾰른 을 붙이면 그 도시만 시험한다(전체 결과와 따로 저장)
 const only = new URLSearchParams(location.search).get('cities')?.split(',').map(s => s.trim()).filter(Boolean) || null
@@ -46,7 +46,10 @@ const FOOD_STATE = { todo: '서버에 비어 있음', done: '채움', has: '서�
 const TR_STATE = { todo: '옮기기 전', done: '옮김', has: '이미 옮김 (건드리지 않음)', missing: '서버 문서 없음' }
 const usd = (v) => `약 $${v.toFixed(v < 1 ? 3 : 2)}`
 // 사이트의 AI 중계(/api/chat)에 한 번 물음 → { text, usage, error }
-const ask = async (prompt) => { const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) }); return r.json() }
+const rawAsk = async (prompt) => { const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) }); return r.json() }
+// 요청 간격(밀리초): 무료 등급 분당 10회 → 6.5초. localStorage trGapMs 는 시험용
+const GAP = (() => { try { return Number(localStorage.getItem('trGapMs')) || 6500 } catch { return 6500 } })()
+const mins = (count) => Math.max(1, Math.ceil(count * GAP / 60000))
 const FIX_STATE = { todo: '고치기 전', done: '고침', changed: '확인 뒤 바뀜 (건드리지 않음)', missing: '저장된 목록에 없음' }
 const NeedEnText = ({ rows }) => <details><summary>영어 이름이 없는 외국 관광지 (글) {rows.length.toLocaleString()}</summary>
   <pre data-need-en>{rows.map((r, i) => [i + 1, r.name, r.city, r.country, r.at].join('\t')).join('\n')}</pre></details>
@@ -196,15 +199,17 @@ function App() {
     const plan = await planTr(io.get, 8, (d, t) => setTrProg({ done: d, total: t }))
     setTrProg(null); setTr(plan); return plan
   }
+  // 한도 오류로 기다릴 때 안내 (무료 등급이면 요금은 안 나감)
+  const trAsk = (say) => makeAsk(rawAsk, { gapMs: GAP, onWait: (sec, free) => say(`${free ? '무료 등급 한도(분당 요청 수)' : 'AI 요청 한도'}에 걸려 ${Math.ceil(sec)}초 기다렸다 이어서 합니다.`) })
   const trTest = () => work('trtest', async () => {
     const say = setTrMsg
     try {
       const plan = await trPlan(say)
       if (!plan.some(r => r.state === 'todo')) return say(`옮길 글이 없습니다. (${plan.length}곳 모두 옮김)`)
-      say('20곳을 시험으로 옮기는 중 (저장 안 함)')
-      const s = await sampleTr(plan, ask, 20)
+      say(`20곳을 시험으로 옮기는 중 (저장 안 함, 약 ${mins(20)}분)`)
+      const s = await sampleTr(plan, trAsk(say), 20)
       setTrSample(s)
-      say(`시험 ${s.out.length}곳 중 ${s.ok}곳 성공 · 토큰 입력 ${n(s.use.in)} / 출력 ${n(s.use.out)} (호출 ${s.use.calls}번) · 시험 비용 ${usd(costOf(s.use))} · 남은 ${n(s.todo)}곳 전체 어림 ${usd(s.total)}`)
+      say(`${s.daily ? '오늘 AI 사용량 한도를 다 써서 멈췄습니다. · ' : ''}시험 ${s.out.length}곳 중 ${s.ok}곳 성공 · 토큰 입력 ${n(s.use.in)} / 출력 ${n(s.use.out)} (호출 ${s.use.calls}번) · 유료 요금 기준 시험 비용 ${usd(costOf(s.use))} · 남은 ${n(s.todo)}곳 전체 어림 ${usd(s.total)}, 약 ${mins(s.todo)}분`)
     } catch (e) { say('멈췄습니다: ' + (e.message || e)) }
   })
   const trAll = () => work('trall', async () => {
@@ -213,14 +218,15 @@ function App() {
       const plan = await trPlan(say)
       const todo = plan.filter(r => r.state === 'todo')
       if (!todo.length) return say(`옮길 글이 없습니다. (${plan.length}곳 모두 옮김)`)
-      const est = trSample?.per ? `\n\n시험으로 잰 어림 비용: ${usd(trSample.per * todo.length)}` : ''
-      if (!confirm(`${todo.length}곳의 소개·음식 글을 AI(Gemini)로 영어로 옮겨 저장합니다. AI 비용이 듭니다.${est}`)) return say('취소했습니다.')
-      say('옮기는 중')
-      const r = await applyTr(todo, io, ask, { stop: () => stop.current, onProgress: (d, t, u) => setTrProg({ done: d, total: t, use: u }) })
+      const est = trSample?.per ? `\n\n시험으로 잰 어림 비용(유료 요금 기준): ${usd(trSample.per * todo.length)}` : ''
+      if (!confirm(`${todo.length}곳의 소개·음식 글을 AI(Gemini)로 영어로 옮겨 저장합니다. AI 비용이 들 수 있습니다.${est}\n\n요청 한도 때문에 약 ${mins(todo.length)}분 걸립니다. 이 탭을 화면에 띄워 두세요.`)) return say('취소했습니다.')
+      say(`옮기는 중 (약 ${mins(todo.length)}분)`)
+      const r = await applyTr(todo, io, trAsk(say), { stop: () => stop.current, onProgress: (d, t, u) => setTrProg({ done: d, total: t, use: u }) })
       setTr(plan.map(x => r.after.find(a => a.country === x.country && a.city === x.city) || x))
       const done = r.after.filter(x => x.state === 'done').length, left = r.after.filter(x => x.state === 'todo').length
-      const cost = `토큰 입력 ${n(r.use.in)} / 출력 ${n(r.use.out)} · 든 비용 ${usd(costOf(r.use))}`
-      say(stop.current ? `멈췄습니다. ${done}곳 옮김 · ${cost}. 다시 누르면 남은 곳만 합니다.`
+      const cost = `토큰 입력 ${n(r.use.in)} / 출력 ${n(r.use.out)} · 유료 요금 기준 ${usd(costOf(r.use))}`
+      say(r.daily ? `오늘 AI 사용량 한도를 다 써서 멈췄습니다. ${done}곳 옮김 · ${cost}. 내일 다시 누르면 남은 곳만 합니다.`
+        : stop.current ? `멈췄습니다. ${done}곳 옮김 · ${cost}. 다시 누르면 남은 곳만 합니다.`
         : r.failed.length || left ? `${done}곳 옮김, 못 한 곳 ${left}곳 · ${cost}. 다시 누르면 못 한 곳만 합니다.${r.failed.length ? ' ' + r.failed.slice(0, 10).join(' / ') : ''}` : `${done}곳을 옮겨 저장했습니다. 다시 읽어 확인했습니다. · ${cost}`)
     } catch (e) { say('멈췄습니다: ' + (e.message || e)) }
   })
@@ -307,11 +313,11 @@ function App() {
     </section>
 
     <section><h2>8. 소개·음식 글 영어로 옮기기</h2>
-      <p>서버에 저장된 한국어 도시 소개·음식 글을 AI(Gemini)로 영어로 옮겨 같은 도시 문서에 따로 저장합니다(한국어 글은 그대로). 영어 화면은 이 글을 보여 줍니다. 먼저 시험(20곳, 저장 안 함)으로 비용과 번역을 확인한 뒤 전체를 누르세요. 전체는 AI 비용이 들고, 멈췄다가 다시 누르면 남은 곳만 합니다. 나중에 한국어 글을 고치면 그 도시는 다시 옮길 대상이 됩니다.</p>
+      <p>서버에 저장된 한국어 도시 소개·음식 글을 AI(Gemini)로 영어로 옮겨 같은 도시 문서에 따로 저장합니다(한국어 글은 그대로). 영어 화면은 이 글을 보여 줍니다. 먼저 시험(20곳, 저장 안 함)으로 비용과 번역을 확인한 뒤 전체를 누르세요. 전체는 AI 비용이 들 수 있고, AI 요청 한도(분당 10회)에 맞춰 천천히 보내서 700곳이면 약 1시간 15분 걸립니다. 이 탭을 화면에 띄워 두세요. 하루 한도에 걸리면 멈추고, 멈췄다가 다시 누르면 남은 곳만 합니다. 나중에 한국어 글을 고치면 그 도시는 다시 옮길 대상이 됩니다.</p>
       <div className="row"><button className="alt" disabled={!!busy} onClick={trTest}>시험 20곳 (저장 안 함)</button>
         {busy === 'trall' ? Stop : <button disabled={!!busy || !user} onClick={trAll}>전체 옮겨 저장</button>}
         <span className="state" style={{ margin: 0 }}>{user === undefined ? '로그인 확인 중' : user ? `로그인: ${user.email || '로그인됨'}` : '전체는 로그인해야 합니다 — 같은 크롬에서 앱에 로그인한 뒤 새로 고치세요'}</span></div>
-      {trProg && <><Bar done={trProg.done} total={trProg.total} /><div className="state">{n(trProg.done)} / {n(trProg.total)}{trProg.use ? ` · 지금까지 ${usd(costOf(trProg.use))}` : ''}</div></>}
+      {trProg && <><Bar done={trProg.done} total={trProg.total} /><div className="state">{n(trProg.done)} / {n(trProg.total)}{trProg.use ? ` · 유료 요금 기준 지금까지 ${usd(costOf(trProg.use))}` : ''}</div></>}
       {trMsg && <div className="state" role="status">{trMsg}</div>}
       {tr && <Rows rows={[['옮길 곳', n(tr.filter(r => r.state === 'todo').length)], ['옮긴 곳', n(tr.filter(r => r.state === 'done' || r.state === 'has').length)]]} />}
       {trSample && <details><summary>시험 결과 {trSample.out.length}곳</summary><pre data-tr-sample>{trSample.out.map(({ r, t, err }) => [`■ ${r.city} (${r.country})`, err ? '실패: ' + err : [
