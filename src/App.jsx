@@ -104,7 +104,17 @@ class ErrorBoundary extends Component {
   }
 }
 
+// 도시 문서(소개·음식 글)는 접속마다 도시당 한 번만 읽음. 기기에 이미 글이 있으면(haveLocal) 느리거나 끊겼을 때 4초만 기다리고 그 글을 씀
+const cityDocMemo = {}
+const cityDocOnce = (country, cityKey, haveLocal) => {
+  const k = `${country}/${cityKey}`
+  const p = cityDocMemo[k] || (cityDocMemo[k] = getCityDoc(country, cityKey).then(d => { if (!d) delete cityDocMemo[k]; return d }))
+  return haveLocal ? Promise.race([p, new Promise(r => setTimeout(() => r(null), 4000))]) : p
+}
+const hasLocal = (key) => { try { return !!localStorage.getItem(key) } catch { return false } }
+
 function App() {
+  const descCity = useRef('')   // 소개글을 읽는 중인 도시
   // ── Auth 상태 ──
   const [currentUser, setCurrentUser] = useState(null)
   const [showLoginModal, setShowLoginModal] = useState(false)
@@ -2446,21 +2456,22 @@ function App() {
   }
 
   // 음식 문화 AI 생성 (localStorage 캐싱)
-  // 저장된 음식 글 찾기 (AI 호출 없음): 기기 저장소 → 추출 데이터(한국어 food / 영어 foodEn) → 공용 캐시
+  // 저장된 음식 글 찾기 (AI 호출 없음): 추출 데이터(한국어 food / 영어 foodEn) → 기기 저장소 → 공용 캐시
+  // 추출 데이터를 먼저 봐야 서버에서 바로잡은 글이 예전에 그 도시를 연 기기에도 나온다
   // 영어 화면에서는 한국어가 든 글을 쓰지 않는다 (예전에 영어 화면이 추출 데이터의 한국어 글을 기기 저장소 _en 칸에 넣어 둔 것 포함)
   const readFoodCache = async (city) => {
     const cityKey = city._koName || city.name
     const cacheKey = `foodCulture3_${cityKey}_${lang}`
     const usable = (f) => !!f && (lang === 'ko' || !hasHangul(f))
+    // 추출 데이터 계층(countries/{국가}/cities/{도시}) — Firebase 콘솔에서 직접 수정한 내용 반영 (cityCache보다 우선)
+    try {
+      const cdoc = await cityDocOnce(city.countryEn || 'Unknown', cityKey, hasLocal(cacheKey))
+      const f = lang === 'ko' ? cdoc?.food : cdoc?.foodEn
+      if (usable(f)) { try { localStorage.setItem(cacheKey, JSON.stringify(f)) } catch {}; return f }
+    } catch {}
     try {
       const cached = localStorage.getItem(cacheKey)
       if (cached) { const p = JSON.parse(cached); if (usable(p)) return p; localStorage.removeItem(cacheKey) }
-    } catch {}
-    // 추출 데이터 계층(countries/{국가}/cities/{도시}) — Firebase 콘솔에서 직접 수정한 내용 반영 (cityCache보다 우선)
-    try {
-      const cdoc = await getCityDoc(city.countryEn || 'Unknown', cityKey)
-      const f = lang === 'ko' ? cdoc?.food : cdoc?.foodEn
-      if (usable(f)) { try { localStorage.setItem(cacheKey, JSON.stringify(f)) } catch {}; return f }
     } catch {}
     // Firestore 공용 캐시 (다른 사용자가 이미 생성한 것)
     try {
@@ -2551,14 +2562,14 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
   const fetchCityDescription = async (cityKey, countryEn, lng) => {
     const cacheKey = `atlas_citydesc_${cityKey}_${lng}`
     const usable = (t) => !!t && (lng === 'ko' || !hasHangul(t))   // 영어 화면에서는 한국어 글을 안 씀
-    // 1) localStorage (같은 기기 재방문)
-    try { const c = localStorage.getItem(cacheKey); if (usable(c)) return c; if (c) localStorage.removeItem(cacheKey) } catch {}
-    // 2) 추출 데이터 계층(countries/{국가}/cities/{도시})의 desc(한국어) / descEn(영어) — Firebase 콘솔에서 직접 수정한 내용 반영
+    // 1) 추출 데이터 계층(countries/{국가}/cities/{도시})의 desc(한국어) / descEn(영어) — Firebase 콘솔에서 직접 수정한 내용 반영
     try {
-      const cdoc = await getCityDoc(countryEn || 'Unknown', cityKey)
+      const cdoc = await cityDocOnce(countryEn || 'Unknown', cityKey, hasLocal(cacheKey))
       const d = lng === 'ko' ? cdoc?.desc : cdoc?.descEn
       if (usable(d)) { try { localStorage.setItem(cacheKey, d) } catch {}; return d }
     } catch {}
+    // 2) localStorage (같은 기기 재방문)
+    try { const c = localStorage.getItem(cacheKey); if (usable(c)) return c; if (c) localStorage.removeItem(cacheKey) } catch {}
     // 3) Firestore 공용 캐시 (다른 사용자가 이미 생성한 것)
     const fsKey = `${cityKey}_${lng}`
     try {
@@ -2590,13 +2601,14 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
       base.description = cachedDesc || ''
       setCityData(base)
       setLoading(false)
-      if (!cachedDesc) {
-        setDescFailed(false)
-        fetchCityDescription(cityKey, city.countryEn || '', lang).then(d => {
-          if (d) setCityData(prev => prev ? { ...prev, description: d } : prev)
-          else setDescFailed(true)
-        })
-      }
+      // 기기에 글이 있으면 바로 보여 주고, 서버 글이 바뀌었으면 바꿔 줌
+      setDescFailed(false)
+      descCity.current = cityKey
+      fetchCityDescription(cityKey, city.countryEn || '', lang).then(d => {
+        if (descCity.current !== cityKey) return   // 그사이 다른 도시를 열었음
+        if (d) setCityData(prev => prev && prev.description !== d ? { ...prev, description: d } : prev)
+        else if (!cachedDesc) setDescFailed(true)
+      })
       fetchWeather(city.lat, city.lng).then(w => {
         if (w) setCityData(prev => prev ? { ...prev, weather: w } : prev)
       }).catch(() => {})

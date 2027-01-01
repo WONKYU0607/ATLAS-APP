@@ -10,6 +10,7 @@ import { REMOVE, planRemove, applyRemove, FIX, planFix, applyFix } from './remov
 import { io } from './write'
 import { planFood, applyFood } from './food'
 import { planTr, sampleTr, applyTr, costOf } from './translate'
+import { loadReady, planReady, applyReady } from './ready'
 
 // ?cities=파리,쾰른 을 붙이면 그 도시만 시험한다(전체 결과와 따로 저장)
 const only = new URLSearchParams(location.search).get('cities')?.split(',').map(s => s.trim()).filter(Boolean) || null
@@ -44,6 +45,7 @@ const LocText = ({ res }) => <details><summary>다시 볼 곳 전체 (글) {res.
 const RM_STATE = { todo: '앱 목록에 보임', done: '빠짐', missing: '저장된 목록에 없음' }
 const FOOD_STATE = { todo: '서버에 비어 있음', done: '채움', has: '서버에 이미 있음 (건드리지 않음)', missing: '서버 문서 없음' }
 const TR_STATE = { todo: '옮기기 전', done: '옮김', has: '이미 옮김 (건드리지 않음)', missing: '서버 문서 없음' }
+const RD_STATE = { todo: '올리기 전', done: '올림', has: '이미 올라가 있음', changed: '서버 글이 바뀜 (건드리지 않음)', missing: '서버 문서 없음' }
 const usd = (v) => `약 $${v.toFixed(v < 1 ? 3 : 2)}`
 // 사이트의 AI 중계(/api/chat)에 한 번 물음 → { text, usage, error }
 const ask = async (prompt) => { const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) }); return r.json() }
@@ -62,6 +64,7 @@ function App() {
   const [user, setUser] = useState(undefined), [rm, setRm] = useState(null), [fx, setFx] = useState(null), [rmMsg, setRmMsg] = useState('')
   const [fd, setFd] = useState(null), [fdMsg, setFdMsg] = useState('')
   const [tr, setTr] = useState(null), [trMsg, setTrMsg] = useState(''), [trSample, setTrSample] = useState(null), [trProg, setTrProg] = useState(null)
+  const [rd, setRd] = useState(null), [rdMsg, setRdMsg] = useState(''), [rdProg, setRdProg] = useState(null)
   useEffect(() => io.onLogin(u => setUser(u || null)), [])
 
   useEffect(() => { (async () => {
@@ -190,6 +193,31 @@ function App() {
       say(r.failed.length || left ? `채우지 못한 곳이 있습니다 (${left}곳). 앱에 로그인돼 있는지 확인하고 다시 누르세요.${r.failed.length ? ' ' + r.failed.join(' / ') : ''}` : `${done}곳을 채웠습니다.`)
     } catch (e) { say('멈췄습니다: ' + (e.message || e)) }
   })
+  // 8번: 미리 준비한 영어 글과 바로잡은 한국어 글 올리기 (AI 없음)
+  const putReady = (look) => work(look ? 'look' : 'ready', async () => {
+    const say = setRdMsg
+    try {
+      say('서버의 글을 읽는 중')
+      const data = await loadReady()
+      const plan = await planReady(data, io.get, (d, t) => setRdProg({ done: d, total: t }))
+      setRdProg(null); setRd(plan)
+      const todo = plan.filter(r => r.state === 'todo'), skip = plan.filter(r => r.state === 'changed' || r.state === 'missing').length
+      const tail = skip ? ` 서버 글이 바뀌었거나 문서가 없는 ${skip}곳은 건드리지 않았습니다.` : ''
+      if (!todo.length) return say(`올릴 글이 없습니다.${tail}`)
+      if (look) return say(`올릴 수 있는 곳 ${n(todo.length)}곳, 그중 한국어 글도 바로잡는 곳 ${n(todo.filter(r => r.ko).length)}곳. 아직 저장하지 않았습니다.${tail}`)
+      if (!confirm(`${n(todo.length)}곳에 영어 글을 올리고, 그중 ${n(todo.filter(r => r.ko).length)}곳은 한국어 글도 바로잡습니다. AI 비용은 없습니다.\n\n바꾸기 전 글은 파일로 먼저 저장됩니다.`)) return say('취소했습니다.')
+      download([JSON.stringify(Object.fromEntries(todo.map(r => [r.k, r.old])))], `atlas-글-바꾸기전-${day()}.json`)
+      say('올리는 중')
+      const r = await applyReady(todo, data, io, { stop: () => stop.current, onProgress: (d, t) => setRdProg({ done: d, total: t }) })
+      const m = new Map(r.after.map(x => [x.k, x]))
+      setRd(plan.map(x => m.get(x.k) || x))
+      const done = r.after.filter(x => x.state === 'done').length, left = r.after.filter(x => x.state === 'todo').length
+      say(stop.current ? `멈췄습니다. ${n(done)}곳 올림. 다시 누르면 남은 곳만 합니다.`
+        : left ? `${n(done)}곳 올림, 못 올린 곳 ${n(left)}곳. 다시 누르면 못 올린 곳만 합니다. ${r.failed.slice(0, 10).join(' / ')}`
+        : `${n(done)}곳을 올렸습니다. 다시 읽어 확인했습니다.${tail}`)
+    } catch (e) { say('멈췄습니다: ' + (e.message || e)) }
+    finally { setRdProg(null) }
+  })
   // 8번: 서버에 저장된 한국어 소개·음식 글을 영어로 옮겨 descEn·foodEn 칸에 저장
   const trPlan = async (say) => {
     say('서버의 소개·음식 글을 읽는 중')
@@ -307,6 +335,15 @@ function App() {
     </section>
 
     <section><h2>8. 소개·음식 글 영어로 옮기기</h2>
+      <p>미리 번역하고 검토해 둔 영어 글을 올리고, 틀린 한국어 글도 함께 바로잡습니다. AI를 부르지 않으므로 비용이 없습니다. 서버의 한국어 글이 번역할 때와 달라진 도시는 건드리지 않습니다.</p>
+      <div className="row">{busy === 'ready' ? Stop : <button disabled={!!busy || !user} onClick={() => putReady()}>준비된 글 올리기 (AI 없음)</button>}
+        <button className="alt" disabled={!!busy} onClick={() => putReady(true)}>확인만 (저장 안 함)</button>
+        <span className="state" style={{ margin: 0 }}>{user === undefined ? '로그인 확인 중' : user ? `로그인: ${user.email || '로그인됨'}` : '로그인 안 됨 — 같은 크롬에서 앱에 로그인한 뒤 이 페이지를 새로 고치세요'}</span></div>
+      {rdProg && <><Bar done={rdProg.done} total={rdProg.total} /><div className="state">{n(rdProg.done)} / {n(rdProg.total)}</div></>}
+      {rdMsg && <div className="state" role="status" data-ready-msg>{rdMsg}</div>}
+      {rd && <Rows rows={Object.keys(RD_STATE).map(s => [RD_STATE[s], n(rd.filter(r => r.state === s).length)])} />}
+      {rd && <List title="건드리지 않은 곳" items={rd.filter(r => r.state === 'changed' || r.state === 'missing').map(r => `${r.k} — ${RD_STATE[r.state]}`)} />}
+      <p style={{ marginTop: 20 }}><b>AI로 옮기기</b> — 위에서 올린 뒤에도 남은 글이 있을 때만 쓰세요.</p>
       <p>서버에 저장된 한국어 도시 소개·음식 글을 AI(Gemini)로 영어로 옮겨 같은 도시 문서에 따로 저장합니다(한국어 글은 그대로). 영어 화면은 이 글을 보여 줍니다. 먼저 시험(20곳, 저장 안 함)으로 비용과 번역을 확인한 뒤 전체를 누르세요. 전체는 AI 비용이 들고, 멈췄다가 다시 누르면 남은 곳만 합니다. 나중에 한국어 글을 고치면 그 도시는 다시 옮길 대상이 됩니다.</p>
       <div className="row"><button className="alt" disabled={!!busy} onClick={trTest}>시험 20곳 (저장 안 함)</button>
         {busy === 'trall' ? Stop : <button disabled={!!busy || !user} onClick={trAll}>전체 옮겨 저장</button>}
