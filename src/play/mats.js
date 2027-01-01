@@ -1,75 +1,124 @@
 import * as T from 'three'
-export const HAZE = 0xc3ced6
+import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js'
+export const HAZE = 0xb9c7d2
+export const SUN = new T.Vector3(-.50, .62, .60).normalize()
 const hz = (h) => { const c = new T.Color(h); const o = {}; c.getRGB(o, T.SRGBColorSpace); return `vec3(${o.r.toFixed(3)},${o.g.toFixed(3)},${o.b.toFixed(3)})` }
-const NOISE = `float hh(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
-float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hh(i),hh(i+vec2(1,0)),f.x),mix(hh(i+vec2(0,1)),hh(i+vec2(1,1)),f.x),f.y);}
+const lz = (h) => { const c = new T.Color(h); return `vec3(${c.r.toFixed(4)},${c.g.toFixed(4)},${c.b.toFixed(4)})` }
+// 사진 같은 색감: AgX 뒤에 대비와 색을 조금 되살린다 (화면 전체 후처리 없이 재질 안에서 끝낸다)
+T.ShaderChunk.tonemapping_pars_fragment = T.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `vec3 CustomToneMapping(vec3 color){vec3 c=pow(AgXToneMapping(color),vec3(1./2.2));float l=dot(c,vec3(.3,.6,.1));c=mix(vec3(l),c,1.20);c=mix(c,c*c*(3.-2.*c),.48);c=mix(c*vec3(.975,1.,1.04),c*vec3(1.03,1.,.965),smoothstep(0.,.9,l));return pow(clamp(c,0.,1.),vec3(2.2));}`)
+export const NOISE = `float hh(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
+uniform sampler2D nT;
+float ns(vec2 p){return textureLod(nT,p/64.,0.).r;}
 float bx(vec2 f,vec2 a,vec2 b,vec2 w){vec2 l=smoothstep(a-w,a+w,f),r=1.-smoothstep(b-w,b+w,f);return l.x*l.y*r.x*r.y;}`
 const world = (s, extraV = '', extraB = '') => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;varying vec3 vWN;' + extraV).replace('#include <begin_vertex>', '#include <begin_vertex>\nvP=(modelMatrix*vec4(position,1.)).xyz;vWN=normal;' + extraB) }
 // 멀리 있는 것(산·높은 탑)은 옅은 안개만
+// 얼룩 무늬는 셰이더에서 매번 계산하지 않고 미리 만든 그림에서 읽는다
+const noiseT = (() => { const N = 64, K = 4, S = N * K, g = new Float32Array(N * N), d = new Uint16Array(S * S); let sd = 7; for (let i = 0; i < N * N; i++) g[i] = (sd = sd * 16807 % 2147483647) / 2147483647; for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const u = (x + .5) / K, v = (y + .5) / K, a = Math.floor(u), b = Math.floor(v); let f = u - a, h = v - b; f = f * f * (3 - 2 * f); h = h * h * (3 - 2 * h); const q = (i, j) => g[(j % N) * N + i % N]; d[y * S + x] = T.DataUtils.toHalfFloat((q(a, b) * (1 - f) + q(a + 1, b) * f) * (1 - h) + (q(a, b + 1) * (1 - f) + q(a + 1, b + 1) * f) * h) } const t = new T.DataTexture(d, S, S, T.RedFormat, T.HalfFloatType); t.wrapS = t.wrapT = T.RepeatWrapping; t.minFilter = t.magFilter = T.LinearFilter; t.needsUpdate = true; return { value: t } })()
 export const far = (m, k = 5600) => { m.fog = false; const old = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { old && old.call(m, s, r); s.fragmentShader = s.fragmentShader.replace('#include <fog_fragment>', `gl_FragColor.rgb=mix(gl_FragColor.rgb,${hz(HAZE)},1.-exp(-(1./gl_FragCoord.w)/${k.toFixed(1)}));`) }; m.customProgramCacheKey = () => 'far' + k + m.type + (m.map ? 1 : 0); return m }
 
-// 건물 외벽: 창, 발코니, 벽돌, 콘크리트 얼룩을 셰이더로 그린다
+// ── 재질 그림 (여러 장을 한 묶음으로 올려 그리기 횟수를 늘리지 않는다) ──
+export const U = { uT: { value: 0 }, uSky: { value: null }, gA: { value: null }, gN: { value: null }, wA: { value: null }, wN: { value: null }, tI: { value: null } }
+const stack = async (url, n, srgb, aniso) => { const b = await createImageBitmap(await (await fetch(url)).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), N = b.width, c = new OffscreenCanvas(N, N * n), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0); const d = g.getImageData(0, 0, N, N * n).data, t = new T.DataArrayTexture(new Uint8Array(d.buffer), N, N, n); t.format = T.RGBAFormat; t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; if (srgb) t.colorSpace = T.SRGBColorSpace; t.needsUpdate = true; t.onUpdate = () => { t.source.data.data = null }; return t }
+let loading = null
+export const loadMats = () => loading ||= Promise.all([stack('play/tex/ground_a.webp', 5, 1, 8).then(t => { U.gA.value = t }), stack('play/tex/ground_n.webp', 5, 0, 4).then(t => { U.gN.value = t }), stack('play/tex/wall_a.webp', 6, 1, 4).then(t => { U.wA.value = t }), stack('play/tex/wall_n.webp', 6, 0, 2).then(t => { U.wN.value = t })]).then(() => { U.tI.value ||= shopT() })
+// 가게 안쪽 그림 (4칸)
+function shopT() { const c = document.createElement('canvas'); c.width = 2048; c.height = 512; const g = c.getContext('2d'); let sd = 3; const R = () => (sd = sd * 16807 % 2147483647) / 2147483647
+  for (let n = 0; n < 4; n++) { g.save(); g.translate(n * 512, 0); g.beginPath(); g.rect(0, 0, 512, 512); g.clip(); const q = g.createLinearGradient(0, 0, 0, 512); q.addColorStop(0, ['#8d8069', '#a59a86', '#6a5644', '#7d8285'][n]); q.addColorStop(1, ['#54452f', '#6b604f', '#2f2620', '#4a4d50'][n]); g.fillStyle = q; g.fillRect(0, 0, 512, 512); g.filter = 'blur(2px)'; for (let i = 0; i < 4; i++) { g.fillStyle = 'rgba(255,244,214,.95)'; g.fillRect(36 + i * 124, 16, 70, 9) }
+    if (n !== 2) for (let y = 0; y < 4; y++) { g.fillStyle = '#3a3026'; g.fillRect(0, 168 + y * 84, 512, 8); for (let x = 0; x < 40; x++) { if (R() < .12) continue; const h = 22 + R() * 44; g.fillStyle = `hsl(${[22, 205, 95, 352, 46][Math.floor(R() * 5)] + R() * 20},${8 + R() * 20}%,${26 + R() * 36}%)`; g.fillRect(x * 13, 168 + y * 84 - h, 11, h) } } else { for (let i = 0; i < 4; i++) { g.fillStyle = '#4e3a28'; g.fillRect(16 + i * 126, 360, 96, 10); g.fillRect(58 + i * 126, 370, 10, 110); g.fillStyle = '#2b211a'; g.fillRect(8 + i * 126, 390, 26, 90); g.fillRect(94 + i * 126, 390, 26, 90); g.fillStyle = 'rgba(255,214,150,.9)'; g.beginPath(); g.arc(64 + i * 126, 120, 15, 0, 7); g.fill(); g.fillStyle = '#1c1814'; g.fillRect(63 + i * 126, 30, 2, 78) } g.fillStyle = '#c9b996'; g.fillRect(60, 170, 150, 100); g.fillStyle = '#5d4a36'; for (let i = 0; i < 5; i++) g.fillRect(74, 186 + i * 16, 60 + R() * 60, 5) } if (n === 3) { g.fillStyle = '#dfe3e4'; g.fillRect(250, 300, 250, 212) } g.restore() }
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.wrapS = T.RepeatWrapping; t.anisotropy = 4; t.generateMipmaps = true; return t }
+
+// ── 건물 외벽: 재질 그림 위에 창을 파 넣는다. 창 깊이·방 안·유리 반사는 모두 셰이더 계산이라 물체 수가 늘지 않는다 ──
+const ENV = `vec3 env(vec3 d,vec3 p){vec3 k=textureCube(uSky,d).rgb;float n=ns(vec2(atan(d.x,d.z)*9.+p.x*.02+p.z*.02,1.))*.20+ns(vec2(atan(d.x,d.z)*31.,4.))*.05;vec3 c=mix(vec3(.10,.105,.11),vec3(.24,.23,.215),ns(vec2(atan(d.x,d.z)*17.,d.y*26.)));return mix(c,k,smoothstep(n+.03,n+.07,d.y));}`
 export function wallMat() {
   const m = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
-  m.onBeforeCompile = (s) => {
+  m.onBeforeCompile = (s) => { s.uniforms.nT = noiseT; s.uniforms.wA = U.wA; s.uniforms.wN = U.wN; s.uniforms.uSky = U.uSky; s.uniforms.tI = U.tI
     world(s, 'attribute float aS;attribute vec2 aU;varying vec2 vW;flat varying float vS;', 'vW=aU;vS=aS;')
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vP;varying vec3 vWN;varying vec2 vW;flat varying float vS;\n${NOISE}`).replace('#include <color_fragment>', `#include <color_fragment>
-float kd=floor(vS/100.+.001),sd=floor(mod(vS,100.)+.5);vec3 wn=normalize(vWN);float dist=distance(vP,cameraPosition);
-vec2 M=abs(wn.y)>.7?vP.xz:vec2(dot(vP.xz,vec2(-wn.z,wn.x)),vP.y);float nearK=clamp(1.-dist/90.,0.,1.);
-vec3 wc=diffuseColor.rgb;wc*=.84+.22*ns(M*.35)+.10*ns(M*2.3)*nearK;
-if(abs(wn.y)<.5){wc*=.93+.10*ns(vec2(M.x*1.6,M.y*.12));
- if(wc.r>wc.b*1.42&&wc.r<.42){vec2 q=M*vec2(4.6,13.);q.x+=.5*mod(floor(q.y),2.);vec2 f=fract(q),w=fwidth(q);float l=max(smoothstep(.06+w.x,.06,min(f.x,1.-f.x)),smoothstep(.1+w.y,.1,min(f.y,1.-f.y)));wc=mix(wc*(.82+.34*hh(floor(q))),wc*1.25+.05,l*clamp(1.-max(w.x,w.y)*1.5,0.,1.));}}
-else{wc*=.8+.3*ns(M*.8);if(cameraPosition.y<vP.y)wc=vec3(.20,.20,.195)*(.85+.3*ns(M*.5));}
-diffuseColor.rgb=wc;
-if(kd>.5){vec2 c=floor(vW),f=vW-c,w=max(fwidth(vW)*.75,vec2(.003));float fa=clamp(max(w.x,w.y)*1.7-.25,0.,1.);float r=hh(c+sd*1.7),r2=hh(c.yx*1.3+sd);
- vec3 vd=normalize(vP-cameraPosition);vec3 rf=reflect(vd,wn);float fr=.16+.84*pow(1.-clamp(abs(dot(vd,wn)),0.,1.),3.);
- vec3 sky=mix(vec3(.50,.55,.58),vec3(.20,.33,.50),clamp(rf.y*1.6,0.,1.));sky=mix(vec3(.16,.17,.17),sky,smoothstep(-.12,.10,rf.y+.05*ns(M*.25)));
- vec3 ins=mix(vec3(.035,.042,.05),vec3(.17,.16,.14),r*r);if(r2>.62)ins=mix(ins,vec3(.46,.44,.40),step(.35+.5*r,f.y));vec3 gl=mix(ins,sky,clamp(fr+.12,0.,1.));
- vec2 a=vec2(.2,.24),b=vec2(.8,.80);float mu=0.;vec3 fc=vec3(.20,.21,.22);
- if(kd<1.5){a=vec2(.19,.26);b=vec2(.81,.80);mu=.5;fc=mix(vec3(.55),vec3(.16),step(.5,hh(vec2(sd,2.))));}
- else if(kd<2.5){a=vec2(-.3,.30);b=vec2(1.3,.82);mu=1.;}
- else if(kd<3.5){a=vec2(.03,.04);b=vec2(.97,.96);fc=vec3(.32,.35,.37);gl=mix(gl,sky,.35);}
- else if(kd<4.5){a=vec2(.04,.03);b=vec2(.96,.70);mu=.5;float sh=step(.5,fract(f.y*5.5))*.35+.65;vec3 inn=mix(vec3(.05,.05,.055),vec3(.55,.45,.32),(.25+.75*r)*(.35+.65*ns(M*vec2(2.3,1.4)))*sh*smoothstep(.05,.5,f.y));inn=mix(inn,vec3(.5*r2,.28,.5*(1.-r2)),step(.86,hh(floor(vec2(c.x*3.+f.x*3.,1.))+sd))*step(.2,f.y)*step(f.y,.55)*.35);gl=mix(inn,sky,fr*.7);if(f.y<.11)gl=diffuseColor.rgb*.45;}
- else if(kd<5.5){a=vec2(.3,.3);b=vec2(.7,.76);mu=.5;fc=vec3(.72);}
- else if(kd<6.5){a=vec2(.05,.36);b=vec2(.95,.93);mu=.33;fc=vec3(.66,.67,.67);}
- else{a=vec2(.26,.05);b=vec2(.74,.95);mu=0.;}
- float m=mix(bx(f,a,b,w),clamp((min(b.x,1.)-max(a.x,0.))*(b.y-a.y),0.,1.),fa);
- // 창틀과 창 깊이 그림자
- vec2 g=(f-a)/(b-a);float fm=0.;if(mu>0.){float q=abs(fract(g.x/mu+.5)-.5)*mu;fm=smoothstep(.022+w.x,.022,q);}vec2 e2=min(g,1.-g);fm=max(fm,smoothstep(.045+max(w.x,w.y),.045,min(e2.x*1.3,e2.y)));
- gl=mix(gl,fc,fm*(1.-fa)*step(.001,m));gl*=1.-.45*smoothstep(.80,1.,g.y)*(1.-fa);
- if(kd>5.5&&kd<6.5){float sl=smoothstep(.30,.33,f.y);diffuseColor.rgb=mix(diffuseColor.rgb*mix(.80,1.,step(.06,f.y)),diffuseColor.rgb,sl);}
- if(kd>6.5){diffuseColor.rgb*=.92+.1*step(.5,fract(c.x*.5));}
- if(kd>1.5&&kd<3.5)diffuseColor.rgb*=.9;
- diffuseColor.rgb=mix(diffuseColor.rgb,gl,m);}`)
+varying vec3 vP;varying vec3 vWN;varying vec2 vW;flat varying float vS;uniform mediump sampler2DArray wA;uniform mediump sampler2DArray wN;uniform samplerCube uSky;uniform sampler2D tI;\n${NOISE}\n${ENV}`).replace('#include <color_fragment>', `#include <color_fragment>
+float kd=floor(vS/100.+.001),sd=floor(mod(vS,100.)+.5);vec3 wn=normalize(vWN);float dist=distance(vP,cameraPosition);bool fl=abs(wn.y)>.5;
+vec3 Tn=fl?vec3(1.,0.,0.):normalize(vec3(-wn.z,0.,wn.x)),Bn=fl?vec3(0.,0.,1.):vec3(0.,1.,0.);vec2 M=vec2(dot(vP,Tn),fl?vP.z:vP.y);
+vec3 wc=diffuseColor.rgb;bool red=wc.r>wc.b*1.9&&wc.r<.42;float hs=hh(vec2(sd,7.));
+float ly=red?1.:kd>5.5&&kd<6.5?3.:kd>2.5&&kd<3.5?5.:hs<.30?0.:hs<.62?2.:hs<.86?3.:4.;if(fl||kd<.5)ly=red&&!fl?1.:3.;float sz=ly<1.5?2.:ly<2.5?3.6:ly<3.5?3.:ly<4.5?3.6:2.4;
+vec3 al=texture(wA,vec3(M/sz,ly)).rgb,nm=texture(wN,vec3(M/sz,ly)).rgb;float nk=clamp(1.3-dist/55.,0.,1.);
+float gr=ns(vec2(M.x*1.3,M.y*.13))*.55+ns(M*.21+sd)*.45;{float wl=dot(wc,vec3(.3,.6,.1));wc=red?mix(vec3(wl),wc,.42)*1.15:mix(vec3(wl),wc,.62)*1.12;}wc*=al*2.05*(1.12-.42*smoothstep(.35,.85,gr));
+if(fl){wc*=.78+.4*ns(M*.35);if(cameraPosition.y<vP.y)wc=vec3(.16,.16,.155);}
+vec2 FW=fwidth(vW),MX=vec2(dFdx(M.x),dFdy(M.x)),UX=vec2(dFdx(vW.x),dFdy(vW.x)),MY=vec2(dFdx(M.y),dFdy(M.y)),UY=vec2(dFdx(vW.y),dFdy(vW.y));vec3 gN=normalize(wn+((nm.x-.5)*Tn+(nm.y-.5)*Bn)*(ly>2.5&&ly<3.5?.7:2.)*nk);float gm=0.;vec3 gl=vec3(0.);
+if(kd>.5){vec2 c=floor(vW),f=vW-c,w=max(FW*.75,vec2(.002));float fa=clamp(max(w.x,w.y)*1.7-.25,0.,1.);float r=hh(c+sd*1.7),r2=hh(c.yx*1.3+sd),r3=hh(c*2.7+sd*.3);
+ vec2 dM=MX,dU=UX;float cw=clamp(length(dM)/max(length(dU),1e-6),.5,9.),sg=dot(dM,dU)<0.?-1.:1.,ch=clamp(length(MY)/max(length(UY),1e-6),1.,9.);vec2 cs=vec2(cw,ch);
+ vec3 vd=normalize(vP-cameraPosition);vec3 vt=vec3(dot(vd,Tn)*sg,vd.y,max(.06,-dot(vd,wn)));
+ vec2 a=vec2(.2,.24),b=vec2(.8,.80);float mu=.5,dp=.17,sp=0.,mt=0.;vec3 fc=vec3(.045,.048,.05);
+ if(kd<1.5){a=vec2(.16,.24);b=vec2(.84,.80);if(hh(vec2(sd,2.))>.45)fc=vec3(.50,.51,.52);}
+ else if(kd<2.5){a=vec2(-.3,.28);b=vec2(1.3,.84);mu=1.;dp=.12;mt=.15;}
+ else if(kd<3.5){a=vec2(.02,.03);b=vec2(.98,.97);mu=0.;dp=.05;mt=.42;fc=vec3(.16,.17,.18);}
+ else if(kd<4.5){a=vec2(.035,.045);b=vec2(.965,.70);mu=.34;dp=.24;sp=1.;}
+ else if(kd<5.5){a=vec2(.28,.3);b=vec2(.72,.76);fc=vec3(.58);}
+ else if(kd<6.5){a=vec2(.04,.30);b=vec2(.96,.90);mu=.25;dp=.10;fc=vec3(.52,.53,.53);}
+ else{a=vec2(.24,.06);b=vec2(.76,.94);mu=0.;dp=.14;mt=.2;}
+ float pk=smoothstep(95.,45.,dist);vec2 f2=f+vt.xy/vt.z*dp*pk/cs;float m=mix(bx(f,a,b,w),clamp((min(b.x,1.)-max(a.x,0.))*(b.y-a.y),0.,1.),fa);float in2=step(a.x,f2.x)*step(f2.x,b.x)*step(a.y,f2.y)*step(f2.y,b.y);
+ if(kd>5.5&&kd<6.5)wc*=mix(.82,1.,smoothstep(.27,.30,f.y))*(f.y<.045?.7:1.);if(kd>1.5&&kd<2.5)wc*=.94;
+ if(m>.001){vec2 g=clamp((f2-a)/(b-a),0.,1.);
+  // 창틀
+  vec2 fw=vec2(.055/cw,.055/ch)/(b-a),e2=min(g,1.-g);float fm=max(smoothstep(fw.x+w.x,fw.x,e2.x),smoothstep(fw.y+w.y,fw.y,e2.y));if(mu>0.){float q=abs(fract(g.x/mu+.5)-.5)*mu;fm=max(fm,smoothstep(fw.x*.6+w.x,fw.x*.6,q));}if(sp>.5){float q=abs(g.y-.76);fm=max(fm,smoothstep(fw.y*.7+w.y,fw.y*.7,q));}fm*=1.-fa;
+  // 방 안: 시선이 닿는 벽을 계산
+  vec3 ro=vec3(.050,.047,.042);if(fa<.92){
+  float D0=sp>.5?3.2:3.6;vec2 pm=f2*cs;vec3 tt=vec3((vt.x>0.?cw-pm.x:pm.x)/max(abs(vt.x),1e-3),(vt.y>0.?ch-pm.y:pm.y)/max(abs(vt.y),1e-3),D0/vt.z);float tm=min(tt.x,min(tt.y,tt.z));vec2 hp=(pm+vt.xy*tm)/cs;float dz=vt.z*tm/D0;vec3 rc=mix(vec3(.16,.145,.125),vec3(.20,.20,.19),r3);float li=mix(.30,1.25,step(.72,r2));
+  ro=tm==tt.z?rc*.55:tm==tt.y?(vt.y>0.?rc*(.9+1.6*step(.72,r2)*step(abs(fract(dz*2.)-.5),.12)):rc*.35):rc*.7;ro*=li*mix(1.1,.45,dz)*.34;
+  if(sp>.5){vec3 bk=textureLod(tI,vec2((floor(r*4.)+clamp(hp.x,.02,.98))/4.,clamp(hp.y*1.2,.01,.99)),clamp(log2(max(FW.y*400.,1.)),0.,6.)).rgb;ro=(tm==tt.z?bk*.55:tm==tt.y?(vt.y>0.?vec3(.42,.39,.33):vec3(.10,.085,.07)):mix(rc,bk,.4)*.8)*mix(1.,.62,dz)*.62;}
+  else{float op=.25+.75*r;float cu=step(r3,.66)*step(1.-op,g.y)*step(r2<.5?g.x:1.-g.x,.52+.5*step(.4,r));float stp=.86+.14*sin(g.y*ch*150.)*(1.-fa)*pk;vec3 bl=mix(vec3(.30,.285,.25),vec3(.20,.21,.215),step(.5,r2))*stp*.85;ro=mix(ro,bl,cu*.92);}}
+  vec3 rf=reflect(vd,normalize(wn+(nm.xyz-.5)*.0+vec3(ns(M*.35+sd)-.5,ns(M*.31+9.)-.5,0.)*.020));float fr=mix(.05,1.,pow(1.-clamp(-dot(vd,wn),0.,1.),5.));fr=clamp(fr+mt+.035,0.,1.);vec3 en=env(rf,vP);vec3 gc=mix(ro,en*mix(vec3(1.),vec3(.72,.84,.90),mt),fr);
+  gc+=vec3(1.,.9,.72)*pow(max(dot(rf,SD),0.),900.)*2.2*step(.5,kd)*(1.-sp);
+  gc*=mix(1.,.45,smoothstep(.86,1.,g.y)*(1.-fa)*(1.-mt));
+  vec3 rv=f2.y>b.y?wc*.30:f2.y<a.y?wc*.95:wc*.55;
+  float gi=in2*(1.-fm)*m;gm=mix(gi,m*.9,fa);gl=gc;wc=mix(wc,mix(rv,fc,in2*max(fm,0.)),m);if(in2>.5&&fm>.3)gN=wn;}}
+diffuseColor.rgb=wc*(1.-gm);totalEmissiveRadiance+=gl*gm;`).replaceAll('SD)', `vec3(${SUN.toArray().map(v => v.toFixed(4)).join()}))`).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=normalize((viewMatrix*vec4(gN,0.)).xyz)*(gl_FrontFacing?1.:-1.);if(!gl_FrontFacing)normal=-normal;')
   }
   return m
 }
-// 길·땅: 아스팔트, 보도블록, 풀, 물
-const GK = `vec2 X=vP.xz;float D=distance(vP,cameraPosition),nk=clamp(1.-D/70.,0.,1.);vec3 gc=diffuseColor.rgb;
-if(kd<.5)gc*=.85+.3*ns(X*.9);
-else if(kd<1.5){gc*=.80+.22*ns(X*.14)+.16*ns(X*1.1)+(.30*hh(floor(X*55.))-.15)*nk;float cr=abs(ns(X*.21+ns(X*1.9)*.35)-.5);gc*=1.-.28*smoothstep(.007,.0,cr)*nk*step(.55,ns(X*.05));float pt=step(.80,ns(floor(X*vec2(.16,.11))+3.));gc*=1.-.13*pt;}
-else if(kd<2.5){vec2 q=X*vec2(2.5,5.);q.x+=.5*mod(floor(q.y),2.);vec2 f=fract(q),w=fwidth(q);float l=max(smoothstep(.05+w.x,.05,min(f.x,1.-f.x)),smoothstep(.07+w.y,.07,min(f.y,1.-f.y)));float fd=clamp(1.-max(w.x,w.y)*1.4,0.,1.);gc*=(.84+.24*ns(X*.3))*mix(1.,(.86+.26*hh(floor(q)))*(1.-.38*l),fd);}
-else if(kd<3.5){float n=ns(X*.06),n2=ns(X*.9),n3=ns(X*9.);gc*=.62+.34*n+.24*n2+.34*n3*nk;gc=mix(gc,gc*vec3(1.35,1.18,.75),smoothstep(.55,.85,ns(X*.17))*.55);}
-else if(kd<4.5){vec3 v=normalize(vP-cameraPosition);float rp=ns(X*.8+uT*.5)+ns(X*2.1-uT*.7)*.5;vec3 n=normalize(vec3((rp-.75)*.10,1.,(ns(X*.9-uT*.4)-.5)*.12));vec3 rf=reflect(v,n);float f=.05+.95*pow(1.-clamp(dot(-v,n),0.,1.),5.);gc=mix(gc*(.75+.3*ns(X*.02)),mix(vec3(.56,.63,.68),vec3(.20,.36,.56),clamp(rf.y*1.8,0.,1.)),clamp(f+.12,0.,1.));}
-else if(kd<5.5)gc*=.75+.3*ns(X*.5)+.25*ns(X*6.)*nk;
-else gc*=.72+.38*ns(X*3.)*(.6+.4*ns(X*19.));`
-export const U = { uT: { value: 0 } }
-export const layerMat = (bias) => { const m = new T.MeshLambertMaterial({ vertexColors: true, depthWrite: false }); m.onBeforeCompile = (s) => { s.uniforms.uT = U.uT; world(s, 'attribute float aK;flat varying float vK;', 'vK=aK;'); s.vertexShader = s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n{float L=length(mvPosition.xyz);gl_Position=projectionMatrix*vec4(mvPosition.xyz*(1.-min(.3,(${bias.toFixed(3)}*(1.+L*.05))/L)),1.);}`); s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vP;varying vec3 vWN;flat varying float vK;uniform float uT;\n${NOISE}`).replace('#include <color_fragment>', `#include <color_fragment>\nfloat kd=vK;${GK}\ndiffuseColor.rgb=gc;`) }; m.customProgramCacheKey = () => 'layer' + bias; return m }
-// 길이 없는 맨땅: 평지는 흙·콘크리트, 비탈은 숲
-export function landMat(color) { const m = new T.MeshLambertMaterial({ color }); m.onBeforeCompile = (s) => { world(s); s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vP;varying vec3 vWN;\n${NOISE}`).replace('#include <color_fragment>', `#include <color_fragment>\nvec2 X=vP.xz;float D=distance(vP,cameraPosition),nk=clamp(1.-D/70.,0.,1.);float sl=smoothstep(.992,.965,normalize(vWN).y);vec3 a=diffuseColor.rgb*(.74+.24*ns(X*.11)+.14*ns(X*1.3)+.14*hh(floor(X*30.))*nk);vec3 b=vec3(.085,.115,.045)*(.7+.6*ns(X*.09)+.5*ns(X*3.)*nk);diffuseColor.rgb=mix(a,b,sl);`) }; return m }
-export function makeSky(r) {
-  const m = new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec3 d;${NOISE}
-float fb(vec2 p){float a=.5,s=0.;for(int i=0;i<6;i++){s+=a*ns(p);p=p*2.03+vec2(17.3,9.1);a*=.5;}return s;}
-void main(){vec3 v=normalize(d);float y=max(v.y,0.);vec3 H=${hz(HAZE)};vec3 c=mix(H,vec3(.47,.64,.80),smoothstep(0.,.20,y));c=mix(c,vec3(.19,.37,.62),smoothstep(.12,.85,y));vec3 S=normalize(vec3(-.42,.74,.52));float g=max(dot(v,S),0.);c+=vec3(1.,.92,.78)*(pow(g,900.)*1.5+pow(g,24.)*.16+pow(g,4.)*.06);
-if(v.y>.01){vec2 p=v.xz/(v.y+.14)*1.25;float q=fb(p+.6*fb(p*.7)),k=smoothstep(.50,.74,q)*smoothstep(.02,.20,v.y);float sh=smoothstep(.5,.95,fb(p+vec2(-.10,.12)+.6*fb(p*.7)));c=mix(c,mix(vec3(.97,.96,.94),vec3(.66,.70,.75),sh),k*.88);}
-if(v.y<0.)c=mix(c,vec3(.74,.80,.85),smoothstep(0.,.25,-v.y));gl_FragColor=vec4(pow(min(c,vec3(1.2)),vec3(2.2)),1.);}` })
-  const es = new T.Scene(); es.add(new T.Mesh(new T.SphereGeometry(900, 48, 32), m)); const rt = new T.WebGLCubeRenderTarget(1024, { type: T.HalfFloatType, generateMipmaps: false }); const tm = r.toneMapping; r.toneMapping = T.NoToneMapping; new T.CubeCamera(1, 2000, rt).update(r, es)
-  const gr = new T.Mesh(new T.CircleGeometry(850, 24).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0x5f5d58 })); gr.position.y = -20; es.add(gr); const env = new T.PMREMGenerator(r).fromScene(es, 0, 1, 2000).texture; r.toneMapping = tm; return { bg: rt.texture, env }
-}
-// 간판 그림판: 위 절반 한국어, 아래 절반 영어. 모두 지어낸 일반 이름
-const KR = '약국,카페,김밥천지,행복부동산,미소치과,24시 편의점,헤어살롱,노래연습장,PC방,삼겹살,국밥집,분식나라,한빛내과,안경원,세탁소,꽃집,베이커리,치킨호프,당구장,태권도,영어학원,수학학원,피부과,한의원,정형외과,인쇄복사,휴대폰,문구점,만두가게,횟집,족발보쌈,감자탕,칼국수,초밥,곱창,돈까스,떡볶이,아이스크림,과일가게,정육점,철물점,열쇠도장,사진관,네일샵,요가,필라테스,헬스클럽,동물병원,소아과,이비인후과,안과의원,법무사,세무회계,중국집,파스타,브런치,와인바,맥주창고,커피볶는집,빵굼터,반찬가게,쌀국수,갈비명가,해장국'.split(',')
+// ── 길·땅 ──
+const GK = `vec2 X=vP.xz,Xx=dFdx(X),Xy=dFdy(X);float D=distance(vP,cameraPosition),nk=clamp(1.25-D/45.,0.,1.);vec3 vc=diffuseColor.rgb,gc=vc,gN=normalize(vWN);float gs=0.;float big=ns(X*.045)*.5+ns(X*.19)*.3+ns(X*.8)*.2;
+#define GT(l_,z_) textureGrad(gA,vec3(X/z_,l_),Xx/z_,Xy/z_).rgb
+#define NT(l_,z_,k_) if(nk>.01){vec3 q=textureGrad(gN,vec3(X/z_,l_),Xx/z_,Xy/z_).rgb-.5;gN=normalize(gN+vec3(q.x,0.,-q.y)*2.*nk*k_);gs=q.z+.5;}else gs=.85;
+if(kd<.5){gc=GT(2.,1.3)*.9*(.75+.5*big);}
+else if(kd<1.5){gc=GT(0.,4.)*mix(1.,vc.r/.052,.45)*(.70+.62*big);float pt=step(.84,ns(floor(X*vec2(.13,.09))+3.));gc*=1.-.18*pt;NT(0.,4.,1.)}
+else if(kd<2.5){gc=GT(1.,2.)*mix(vec3(1.),vc/.315,.5)*(.72+.56*big);NT(1.,2.,1.)}
+else if(kd<3.5){gc=mix(GT(3.,3.),GT(3.,7.3),.4)*(.62+.80*big)*1.05;NT(3.,3.,.8)}
+else if(kd<4.5){vec3 v=normalize(vP-cameraPosition);vec2 d1=vec2(ns(X*.55+uT*.45)-ns(X*.55+vec2(.6,0.)+uT*.45),ns(X*.55+uT*.45)-ns(X*.55+vec2(0.,.6)+uT*.45)),d2=vec2(ns(X*2.3-uT*.8)-ns(X*2.3+vec2(.5,0.)-uT*.8),ns(X*2.3-uT*.8)-ns(X*2.3+vec2(0.,.5)-uT*.8));vec3 n=normalize(vec3((d1.x*.16+d2.x*.10)*clamp(60./D,.12,1.),1.,(d1.y*.16+d2.y*.10)*clamp(60./D,.12,1.)));vec3 rf=reflect(v,n);rf.y=abs(rf.y);float f=.03+.97*pow(1.-clamp(dot(-v,n),0.,1.),5.);gc=vec3(.030,.060,.062)*(.8+.5*big);vec3 e=textureCube(uSky,rf).rgb;totalEmissiveRadiance+=e*f*.85+vec3(1.,.88,.68)*pow(max(dot(rf,SD),0.),260.)*1.4;gc*=1.-f;}
+else if(kd<5.5){gc=GT(4.,3.)*(.72+.56*big);NT(4.,3.,1.)}
+else if(kd<6.5){float we=ns(X*7.)*.5+ns(X*23.)*.3+ns(X*1.3)*.2;float k=smoothstep(.70,.58,we+.06*clamp(1.-D/30.,0.,1.));gc=mix(GT(0.,4.)*1.0,vc*.80,k);}
+else if(kd<7.5){vec2 q=fract(X/.3),c=abs(fract(X*vec2(13.33))-.5);float dt=smoothstep(.36,.26,length(c)),ed=smoothstep(.02,.05,min(min(q.x,1.-q.x),min(q.y,1.-q.y)));gc=vec3(.50,.315,.035)*(.55+.6*big)*mix(.55,1.,ed)*mix(1.,1.18,dt*nk);gN=normalize(gN+vec3((fract(X.x*13.33)-.5),0.,(fract(X.y*13.33)-.5))*dt*1.2*nk);}
+else{gc=GT(2.,1.)*(.8+.4*big);NT(2.,1.,1.)}`
+const GU = (s) => { s.uniforms.nT = noiseT; s.uniforms.uT = U.uT; s.uniforms.gA = U.gA; s.uniforms.gN = U.gN; s.uniforms.uSky = U.uSky }, GD = 'uniform float uT;uniform mediump sampler2DArray gA;uniform mediump sampler2DArray gN_;uniform samplerCube uSky;', SDs = `vec3(${SUN.toArray().map(v => v.toFixed(4)).join()})`
+const gk = (s) => s.replaceAll('Grad(gN,', 'Grad(gN_,').replaceAll('dot(rf,SD)', `dot(rf,${SDs})`), nrm = '#include <normal_fragment_maps>\nnormal=normalize((viewMatrix*vec4(gN,0.)).xyz);'
+// 비스듬히 보면 길이 하늘빛을 살짝 받는다
+const sheen = `{vec3 v=normalize(vP-cameraPosition);float f=pow(1.-clamp(-dot(v,gN),0.,1.),5.);totalEmissiveRadiance+=vec3(.42,.47,.52)*f*.20*(1.15-gs);}`
+// 위에 깔린 것부터 그리고 이미 칠한 자리는 건너뛴다. 땅·길·선이 겹친 곳을 여러 번 칠하지 않게
+const ONE = { stencilWrite: true, stencilRef: 1, stencilFunc: T.NotEqualStencilFunc, stencilZPass: T.ReplaceStencilOp }
+export const layerMat = (bias) => { const m = new T.MeshLambertMaterial({ vertexColors: true, depthWrite: false, ...ONE }); m.onBeforeCompile = (s) => { GU(s); s.uniforms.gN_ = U.gN; world(s, 'attribute float aK;flat varying float vK;', 'vK=aK;'); s.vertexShader = s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n{float L=length(mvPosition.xyz);gl_Position=projectionMatrix*vec4(mvPosition.xyz*(1.-min(.3,(${bias.toFixed(3)}*(1.+L*.05))/L)),1.);}`); s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vP;varying vec3 vWN;flat varying float vK;${GD}\n${NOISE}`).replace('#include <color_fragment>', `#include <color_fragment>\nfloat kd=vK;${gk(GK)}\ndiffuseColor.rgb=gc;if(kd<3.5||kd>4.5)${sheen}`).replace('#include <normal_fragment_maps>', nrm) }; m.customProgramCacheKey = () => 'layer' + bias; return m }
+// 길이 없는 맨땅: 평지는 콘크리트·흙, 비탈은 숲 바닥
+export function landMat(green) { const m = new T.MeshLambertMaterial({ color: 0xffffff, depthWrite: false, ...ONE }); m.onBeforeCompile = (s) => { GU(s); s.uniforms.gN_ = U.gN; world(s); s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vP;varying vec3 vWN;${GD}\n${NOISE}`).replace('#include <color_fragment>', `#include <color_fragment>\n${gk(`
+#define GT(l_,z_) textureGrad(gA,vec3(X/z_,l_),Xx/z_,Xy/z_).rgb
+vec2 X=vP.xz,Xx=dFdx(X),Xy=dFdy(X);float D=distance(vP,cameraPosition),nk=clamp(1.25-D/45.,0.,1.);vec3 gN=normalize(vWN);float gs=.9;float big=ns(X*.045)*.5+ns(X*.19)*.3+ns(X*.8)*.2;float sl=smoothstep(.992,.968,gN.y);float gd=smoothstep(${(.82 - green * .3).toFixed(2)},${(.92 - green * .3).toFixed(2)},ns(X*.021+5.)+.12*ns(X*.3));
+float k=sl;vec3 a=vec3(0.),b=vec3(0.),q=vec3(0.);
+if(k<.99){if(gd<.99)a=GT(0.,4.)*vec3(2.35,2.28,2.12)*(.74+.52*big);if(gd>.01)a=mix(a,GT(4.,3.)*(.72+.56*big),gd);if(nk>.01)q=textureGrad(gN,vec3(X/4.,0.),Xx/4.,Xy/4.).rgb-.5;}
+if(k>.01){b=mix(GT(3.,3.),GT(3.,9.),.5)*vec3(.70,.74,.70)*(.55+.9*big);if(nk>.01)q=mix(q,textureGrad(gN,vec3(X/3.,3.),Xx/3.,Xy/3.).rgb-.5,k);}
+gc=mix(a,b,k);gN=normalize(gN+vec3(q.x,0.,-q.y)*2.*nk*.8);`.replace('gc=mix', 'vec3 gc=mix'))}\ndiffuseColor.rgb=gc;${sheen}`).replace('#include <normal_fragment_maps>', nrm) }; m.customProgramCacheKey = () => 'land' + green; return m }
+
+// ── 하늘: 실제로 찍은 하늘 사진 (CC0) ──
+export async function makeSky(r) { let t = null; try { t = await new EXRLoader().loadAsync('play/sky.exr') } catch { /* 못 받으면 단색 하늘 */ } if (t) { t.wrapS = T.RepeatWrapping; t.minFilter = t.magFilter = T.LinearFilter }
+  // 사진 속 해의 위치를 찾아 그림자 방향과 맞춘다
+  let rot = 0; if (t) { const { data, width: w, height: h } = t.image, half = data instanceof Uint16Array; let bi = 0, bv = -1; for (let i = 0; i < w * h; i++) { const v = half ? T.DataUtils.fromHalfFloat(data[i * 4 + 1]) : data[i * 4 + 1]; if (v > bv) { bv = v; bi = i } } const u = (bi % w + .5) / w; rot = (u - .5) * Math.PI * 2 - Math.atan2(SUN.z, SUN.x) }
+  const m = new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, uniforms: { t: { value: t } }, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec3 d;uniform sampler2D t;
+void main(){vec3 v=normalize(d);vec3 H=${lz(HAZE)}*1.05;float y=max(v.y,0.);vec3 c=mix(vec3(.42,.52,.63),vec3(.10,.20,.40),smoothstep(0.,.7,y));${t ? `float a=atan(v.z,v.x)+${rot.toFixed(5)};vec2 uv=vec2(a/6.2831853+.5,asin(clamp(max(v.y,.012),-1.,1.))/3.1415927+.5);vec3 k=textureLod(t,uv,0.).rgb*.62;float l=max(k.r,max(k.g,k.b));c=k/max(1.,l/1.15);` : ''}c=mix(H,c,smoothstep(.0,.16,y));vec3 S=${`vec3(${SUN.toArray().map(v => v.toFixed(4)).join()})`};float g=max(dot(v,S),0.);c+=vec3(1.,.90,.72)*(pow(g,1500.)*5.+pow(g,60.)*.16+pow(g,7.)*.07);if(v.y<0.)c=mix(c,vec3(.30,.31,.31),smoothstep(0.,.22,-v.y));gl_FragColor=vec4(c,1.);}` })
+  const es = new T.Scene(); es.add(new T.Mesh(new T.SphereGeometry(900, 64, 40), m)); const rt = new T.WebGLCubeRenderTarget(1024, { type: T.HalfFloatType, generateMipmaps: false }); const tm = r.toneMapping; r.toneMapping = T.NoToneMapping; new T.CubeCamera(1, 2000, rt).update(r, es)
+  const gr = new T.Mesh(new T.CircleGeometry(850, 24).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0x5b5a57 })); gr.position.y = -20; es.add(gr)
+  // 주변 건물 대신 어두운 띠를 둘러 차·유리 반사가 도시처럼 보이게
+  for (let i = 0; i < 46; i++) { const a = i / 46 * 6.283, h = 60 + 190 * Math.abs(Math.sin(i * 12.9898) * 43758.5 % 1), b = new T.Mesh(new T.PlaneGeometry(90, h), new T.MeshBasicMaterial({ color: new T.Color().setScalar(.10 + .16 * Math.abs(Math.sin(i * 7.7) * 997 % 1)), side: T.DoubleSide })); b.position.set(Math.cos(a) * 560, h / 2 - 20, Math.sin(a) * 560); b.lookAt(0, h / 2 - 20, 0); es.add(b) }
+  const pm = new T.PMREMGenerator(r), env = pm.fromScene(es, .01, 1, 2000).texture; r.toneMapping = tm; U.uSky.value = rt.texture; return { bg: rt.texture, env } }
+
+// ── 간판 그림판: 0~63 한국어, 64~127 영어, 128~191 한국어 세로, 192 옆면. 모두 지어낸 일반 이름 ──
+const KR = '봄날약국,카페 온도,김밥한줄,우리부동산,미소치과,24시 편의점,헤어살롱 결,대박노래방,놀터PC방,고향삼겹살,뚝배기국밥,엄마손분식,한빛내과,새빛안경,명인세탁,꽃집 다온,참좋은빵집,황금치킨,한큐당구장,태백태권도,하늘영어학원,으뜸수학학원,맑은피부과,경희한의원,튼튼정형외과,빠른인쇄,모아휴대폰,동네문구,왕손만두,바다횟집,할매족발,원조감자탕,왕손칼국수,스시 하루,대구막창,바삭돈까스,국민떡볶이,달콤빙수,싱싱과일,한우마을,믿음철물,열쇠도장,햇살사진관,네일 봄,숨 요가,바른필라테스,솔향기헬스,우리동물병원,아이사랑소아과,편한이비인후과,밝은안과,정문법무사,한마음세무,북경반점,파스타 공방,브런치 담,와인 한잔,수제맥주창고,커피 볶는 집,빵굼터,엄마반찬,포호아쌀국수,수원갈비,새벽해장국'.split(',')
 const EN = 'CAFE,MARKET,TACOS,LIQUOR,PHARMACY,VINTAGE,TATTOO,PIZZA,BURGERS,DINER,BAR & GRILL,LAUNDROMAT,BARBER,NAILS,RECORDS,BOOKS,SMOKE SHOP,DONUTS,SUSHI,RAMEN,THAI FOOD,BAKERY,JEWELRY,GIFTS,SOUVENIRS,TOURS,HOSTEL,MOTEL,PARKING,RENT A CAR,GYM,YOGA,DENTAL,OPTICAL,PET SHOP,FLOWERS,HARDWARE,ELECTRONICS,PHONE REPAIR,SHOES,WIGS,COSTUMES,COMICS,GUITARS,STUDIO,GALLERY,THEATER,COMEDY CLUB,LOUNGE,COCKTAILS,WINE,DELI,BAGELS,JUICE,ICE CREAM,SALON,SPA,BOUTIQUE,DENIM,SNEAKERS,THRIFT,GROCERY,COFFEE,NOODLES'.split(',')
-export function signMat() { const c = document.createElement('canvas'); c.width = 2048; c.height = 2048; const g = c.getContext('2d'), BG = ['#1e3a63', '#7a1f1c', '#e8e4da', '#22352a', '#202124', '#c8402f', '#f0eee8', '#d9a21b', '#3a2a22', '#2c6a8a', '#efe7d3', '#1f5a3c'], FG = ['#fff', '#fff3d0', '#1d2a44', '#f2e6c0', '#ffd45a', '#fff', '#a3211b', '#2a1c0c', '#f0dcb8', '#fff', '#3b2b20', '#fff']; g.textAlign = 'center'; g.textBaseline = 'middle'
-  for (let i = 0; i < 128; i++) { const x = i % 8 * 256, y = Math.floor(i / 8) * 64, en = i >= 64, t = (en ? EN : KR)[i % 64] || 'SHOP', k = (i * 7 + (i >> 3) * 5) % 12; g.fillStyle = BG[k]; g.fillRect(x, y, 256, 64); const q = g.createLinearGradient(0, y, 0, y + 64); q.addColorStop(0, 'rgba(255,255,255,.14)'); q.addColorStop(.5, 'rgba(0,0,0,0)'); q.addColorStop(1, 'rgba(0,0,0,.22)'); g.fillStyle = q; g.fillRect(x, y, 256, 64); g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 3; g.strokeRect(x + 1, y + 1, 254, 62); g.fillStyle = FG[k]; let fs = 42; g.font = `800 ${fs}px "Noto Sans KR","Malgun Gothic","Noto Sans CJK KR",sans-serif`; const w = g.measureText(t).width; if (w > 224) { fs = fs * 224 / w; g.font = `800 ${fs}px "Noto Sans KR","Malgun Gothic","Noto Sans CJK KR",sans-serif` } g.fillText(t, x + 128, y + 34) }
-  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return new T.MeshLambertMaterial({ map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: .12 }) }
+export function signMat() { const c = document.createElement('canvas'); c.width = 2048; c.height = 2048; const g = c.getContext('2d'), S = [['#f5f3ed', '#1d6b3a'], ['#efbf1f', '#7f1b12'], ['#242220', '#f1e6d2'], ['#fbfbfa', '#1a4f8c'], ['#a5211b', '#fff4de'], ['#fafaf8', '#c3241c'], ['#274b3a', '#f2ead6'], ['#1e6ab0', '#ffffff'], ['#f4f4f0', '#123c86'], ['#562518', '#ffe6b0'], ['#fdfdfc', '#2a7a5f'], ['#163a69', '#ffdf4e'], ['#e8eef1', '#1a4f8c'], ['#38164c', '#ffd44c'], ['#1b1c1e', '#ff8a2e'], ['#efe1c6', '#6a3a1c']]; let sd = 9; const R = () => (sd = sd * 16807 % 2147483647) / 2147483647; g.textAlign = 'center'; g.textBaseline = 'middle'; const F = (f) => { g.font = `900 ${f}px "Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo","Noto Sans CJK KR",sans-serif` }; g.fillStyle = '#26282a'; g.fillRect(0, 0, 2048, 2048)
+  for (let i = 0; i < 192; i++) { const x = i % 8 * 256, y = Math.floor(i / 8) * 64, en = i >= 64 && i < 128, v = i >= 128, t = (en ? EN : KR)[i % 64] || 'SHOP', [bg, fg] = S[(i * 7 + (i >> 3) * 5) % 16]; g.save(); g.beginPath(); g.rect(x, y, 256, 64); g.clip(); g.fillStyle = bg; g.fillRect(x, y, 256, 64); const q = v ? g.createLinearGradient(x, y, x + 256, y) : g.createLinearGradient(0, y, 0, y + 64); q.addColorStop(0, 'rgba(0,0,0,.10)'); q.addColorStop(.3, 'rgba(255,255,255,.10)'); q.addColorStop(1, 'rgba(0,0,0,.22)'); g.fillStyle = q; g.fillRect(x, y, 256, 64); for (let k = 0; k < 14; k++) { g.fillStyle = `rgba(40,34,26,${R() * .09})`; v ? g.fillRect(x, y + R() * 64, 256, 1 + R() * 2) : g.fillRect(x + R() * 256, y, 1 + R() * 4, 64) } g.fillStyle = fg
+    if (v) { const n = [...t.replace(/ /g, '')].slice(0, 5), f = Math.min(46, 240 / n.length); g.translate(x + 128, y + 32); g.rotate(-Math.PI / 2); F(f); n.forEach((h, j) => g.fillText(h, 0, (j - (n.length - 1) / 2) * f * 1.04)) } else { const sub = !en && i % 3 === 0; let f = 40; F(f); const w = g.measureText(t).width, mw = sub ? 168 : 226; if (w > mw) f *= mw / w; F(f); g.fillText(t, x + (sub ? 102 : 128), y + 34); if (sub) { F(12); g.fillText('T.000-0000', x + 220, y + 26); g.fillText('2F', x + 220, y + 43) } } g.restore(); g.strokeStyle = 'rgba(20,20,20,.55)'; g.lineWidth = 3; g.strokeRect(x + 1, y + 1, 254, 62) }
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return new T.MeshLambertMaterial({ map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: .10 }) }

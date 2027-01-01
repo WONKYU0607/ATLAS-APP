@@ -22,7 +22,7 @@
       #fade{position:fixed;inset:0;background:#dfe8ef;opacity:0;pointer-events:none;transition:opacity .3s}#fade[data-on="1"]{opacity:1}
       #load{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:16px;background:#bfd6e6;color:#26221c;font-size:20px;font-weight:700;text-align:center;padding:20px}#again{padding:12px 26px;border:0;border-radius:8px;background:#d94f43;color:#fff;font-weight:700}
       #fly{position:fixed;left:50%;bottom:9%;transform:translateX(-50%);width:min(520px,86vw);color:#26221c;font-size:22px;font-weight:800}#fly div:first-child{display:flex;justify-content:space-between;margin-bottom:8px}#track{height:7px;border-radius:4px;background:rgba(255,255,255,.75)}#bar{height:100%;width:0;border-radius:4px;background:#d94f43}
-      #src{position:fixed;right:12px;bottom:4px;font-size:11px;color:#fff;text-shadow:0 1px 3px #000}#src a{color:inherit}
+      #src{position:fixed;right:12px;bottom:4px;font-size:11px;color:#fff;text-shadow:0 1px 3px #000}#src a{color:inherit}@media(max-width:1100px){#src{left:12px;font-size:9px}#hw,#hd{bottom:34px!important}}
     </style>
   </head>
   <body>
@@ -39,7 +39,7 @@
     <div id="msg" role="status"></div><div id="fade"></div>
     <div id="load" hidden><span id="loadT"></span><button id="again" hidden>다시 시도</button></div>
     <div id="fly" hidden><div><span id="from"></span><span id="to"></span></div><div id="track"><div id="bar"></div></div></div>
-    <div id="src"><a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &nbsp;Terrain: SRTM, USGS</div>
+    <div id="src"><a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &nbsp;Terrain: SRTM, USGS &nbsp;People: <a href="https://github.com/microsoft/Microsoft-Rocketbox" target="_blank" rel="noopener">Microsoft Rocketbox</a> (MIT) &nbsp;Car: <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">Car Concept</a> © Darmstadt Graphics Group, Eric Chadwick, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, modified</div>
     <aside id="menu"><h1>어디로 갈까요?</h1><div id="tabs"></div><p id="note"></p><div id="list"></div><button id="back" hidden>계속 돌아다니기</button><p id="keys">PC 키보드와 마우스로 하는 시험판입니다.</p></aside>
     <script type="module" src="/src/play/main.js"></script>
   </body>
