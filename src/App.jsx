@@ -44,6 +44,9 @@ const flagToIso = (e) => {
   return cps.length === 2 && cps.every(c => c >= 0x1F1E6 && c <= 0x1F1FF) ? String.fromCharCode(...cps.map(c => c - 0x1F1E6 + 65)) : null
 }
 // 언어는 한국어·영어 두 가지. 예전에 고른 일본어·중국어 등은 영어로 바꿔 보여준다
+// 관광지 목록(cityCache·localStorage·제외 목록 열쇠)은 언어와 상관없이 한 벌: 한국어 화면에서 정리한 `${도시}_ko`를 영어 화면도 같이 씀.
+// (수집 검색은 원래 영어로 고정이라 데이터는 언어 무관. 이름·주소만 언어별 파일로 바꿔 보여줌)
+const ATTR_LANG = 'ko'
 const normLang = (l) => (l === 'ko' || l === 'en') ? l : (l ? 'en' : 'ko')
 const guessCountryFromLocale = () => {
   try {
@@ -58,7 +61,7 @@ const guessCountryFromLocale = () => {
   return 'South Korea'
 }
 import { useVisa, visaText } from './visa'
-import { loadPlaceNames, placeName, placeNamesDone } from './placeNames'
+import { loadPlaceNames, placeName, placeAddr, placeNamesDone } from './placeNames'
 import { onAuth, loginEmail, signupEmail, loginGoogle, logout, loadUserData, saveUserData, updateUserProfile, shareCourse, loadSharedCourses, deleteSharedCourse, uploadPhoto, addComment, deleteComment, createJournal, loadJournals, updateJournal, deleteJournal, toggleJournalLike, addJournalComment, deleteJournalComment, uploadJournalPhoto, getCityCache, setCityCache, uploadAttractionsArchive, uploadAttractionPhotos, getAttractionPhotos, getCityAttractionPhotos, deleteAttractionPhoto, setAttractionCoverPhoto, searchCommonsPhotos, uploadPhotosFromUrls, getExcludedAttractions, addExcludedAttraction, getCompletedCities, addCompletedCity, addCompletedCities, removeCompletedCity, getCityDoc } from './firebase'
 
 
@@ -204,7 +207,7 @@ function App() {
   const [showCountryInfo, setShowCountryInfo] = useState(false)
   const [infoExpanded, setInfoExpanded] = useState(false) // A안: 컴팩트(헤더만) ↔ 전체 펼침
   const [lang, setLang] = useState(() => { try { return normLang(localStorage.getItem('atlas_lang')) } catch { return 'ko' } })
-  const commonsKey = selectedCity ? `${selectedCity._koName || selectedCity.name}_${lang}` : ''
+  const commonsKey = selectedCity ? `${selectedCity._koName || selectedCity.name}_${ATTR_LANG}` : ''
   const commonsBatch = commonsStore[commonsKey] || null
   const setCommonsBatch = (v) => setCommonsStore(st => {
     const cur = st[commonsKey] || null
@@ -1279,6 +1282,7 @@ function App() {
     return () => { on = false }
   }, [needPlaceNames, lang])
   const spotName = (p) => placeName(p?.place_id, lang) || p?.name || ''
+  const spotAddr = (p) => placeAddr(p?.place_id, lang) || p?.vicinity || p?.formatted_address || ''
 
   // 코스 아이템 동적 번역 (저장 시점 언어와 현재 언어가 다를 때)
   const getCourseItemName = (item) => {
@@ -2797,7 +2801,7 @@ function App() {
     if (!city?.lat || !city?.lng) return []
     const langParam = 'en'   // 관광지 검색은 영어로 고정: 결과가 영어 이름으로 나와 사진 찾기 수월(화면 UI 언어와 무관, 데이터 수집용)
     const cityKey = city._koName || city.name
-    const fsKey = `${cityKey}_${lang}`
+    const fsKey = `${cityKey}_${ATTR_LANG}`
     const lsKey = `hotspots_${fsKey}`
     // 수동 추가분(manualHotspots)을 목록에 병합 — 캐시 소스 무관하게 항상 적용, place_id 중복제거 + 리뷰순
     const mergeManual = (list, manual) => {
@@ -3150,7 +3154,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
     if (!r?.place_id || !selectedCity) return
     if (hotspots.some(h => h.place_id === r.place_id)) return   // 중복 무시
     const cityKey = selectedCity._koName || selectedCity.name
-    const fsKey = `${cityKey}_${lang}`
+    const fsKey = `${cityKey}_${ATTR_LANG}`
     const spot = { ...r, _manual: true }
     const merged = [...hotspots, spot].sort((a, b) => (b.user_ratings_total || 0) - (a.user_ratings_total || 0))   // 리뷰순 재정렬
     setHotspots(merged)
@@ -3923,7 +3927,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                                 )}
                                 <div style={{flex:1,minWidth:0,paddingTop:2}}>
                                   <div style={{fontSize:14,fontWeight:700,color:'#1a1714'}}>{placeName(it.place_id, lang) || it.displayName || it.name}</div>
-                                  {it.vicinity && <div style={{fontSize:12,color:'#94a3b8',marginTop:2,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{it.vicinity}</div>}
+                                  {(placeAddr(it.place_id, lang) || it.vicinity) && <div style={{fontSize:12,color:'#94a3b8',marginTop:2,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{placeAddr(it.place_id, lang) || it.vicinity}</div>}
                                 </div>
                               </div>
                             ))}
@@ -4494,7 +4498,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                                     <div style={{flex:1,minWidth:0}}>
                                       <div style={{fontSize:12.5,fontWeight:700,color:'#1a1714',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{spotName(r)}</div>
                                       {r.rating && <div style={{fontSize:11,color:'#c8a870',fontWeight:600,marginTop:2}}>★ {r.rating}{r.user_ratings_total?` (${r.user_ratings_total.toLocaleString()})`:''}</div>}
-                                      {(r.vicinity||r.formatted_address) && <div style={{fontSize:9.5,color:'#b0a89e',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',marginTop:2}}>{r.vicinity||r.formatted_address}</div>}
+                                      {spotAddr(r) && <div style={{fontSize:9.5,color:'#b0a89e',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',marginTop:2}}>{spotAddr(r)}</div>}
                                     </div>
                                     <button onClick={e=>{e.preventDefault();e.stopPropagation();addSpotToHotspots(r)}}
                                       style={{background:hotspots.some(h=>h.place_id===r.place_id)?'#7a9a6a':'#f5f0ea',border:hotspots.some(h=>h.place_id===r.place_id)?'none':'1px solid #e0d9d0',color:hotspots.some(h=>h.place_id===r.place_id)?'white':'#9a8070',height:30,padding:'0 9px',borderRadius:7,cursor:'pointer',fontSize:11,fontWeight:600,flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center',whiteSpace:'nowrap'}}
@@ -4551,7 +4555,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                             )}
                             {/* ── 누락 후보: 주소 매칭에서 탈락한 것들을 리뷰순으로 보여주고 직접 판단해 추가 ── */}
                             <button onClick={async()=>{
-                              const ck=`${selectedCity._koName||selectedCity.name}_${lang}`
+                              const ck=`${selectedCity._koName||selectedCity.name}_${ATTR_LANG}`
                               if(missed.open && missed.key===ck){ setMissed(m=>({...m,open:false})); return }
                               if(missed.key===ck && missed.list){ setMissed(m=>({...m,open:true})); return }
                               setMissed({key:ck,list:null,loading:true,open:true})
@@ -4559,16 +4563,16 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                               catch{ setMissed({key:ck,list:[],loading:false,open:true}) }
                             }}
                               style={{padding:'8px 0',background:'#f0ebe4',border:'1px solid #ddd3c8',borderRadius:8,fontSize:12,fontWeight:600,color:'#9a8070',cursor:'pointer',width:'100%'}}>
-                              {missed.loading?'누락 후보 불러오는 중…':(missed.key===`${selectedCity._koName||selectedCity.name}_${lang}`&&missed.list)?`누락 후보 (${missed.list.length}) ${missed.open?'▲':'▼'}`:'누락 후보 보기'}
+                              {missed.loading?'누락 후보 불러오는 중…':(missed.key===`${selectedCity._koName||selectedCity.name}_${ATTR_LANG}`&&missed.list)?`누락 후보 (${missed.list.length}) ${missed.open?'▲':'▼'}`:'누락 후보 보기'}
                             </button>
-                            {missed.open && missed.key===`${selectedCity._koName||selectedCity.name}_${lang}` && missed.list && (
+                            {missed.open && missed.key===`${selectedCity._koName||selectedCity.name}_${ATTR_LANG}` && missed.list && (
                               missed.list.length===0 ? (
                                 <div style={{padding:'10px 12px',fontSize:11.5,color:'#9a8070',background:'#faf7f3',borderRadius:8,lineHeight:1.6}}>
                                   누락 후보가 없다. 이 도시를 아직 재수집하지 않았으면 후보가 저장되지 않은 상태다.
                                 </div>
                               ) : (
                               <div style={{display:'flex',flexDirection:'column',gap:6,maxHeight:340,overflowY:'auto',padding:'2px 0'}}>
-                                {missed.list.filter(p=>!hotspots.some(h=>h.place_id===p.place_id) && !excludedIds.has(`${p.place_id}||${selectedCity._koName||selectedCity.name}_${lang}`)).map(p=>(
+                                {missed.list.filter(p=>!hotspots.some(h=>h.place_id===p.place_id) && !excludedIds.has(`${p.place_id}||${selectedCity._koName||selectedCity.name}_${ATTR_LANG}`)).map(p=>(
                                   <div key={p.place_id} style={{display:'flex',alignItems:'center',gap:8,padding:'8px 10px',background:'#faf7f3',border:'1px solid #ece5dc',borderRadius:8}}>
                                     <div style={{flex:1,minWidth:0}}>
                                       <div style={{fontSize:12.5,fontWeight:600,color:'#1a1714',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{p.name}</div>
@@ -4579,7 +4583,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                                     <button onClick={()=>addSpotToHotspots(p)} title="내 리스트에 추가"
                                       style={{background:'#e0f2ef',border:'1px solid #0d9488',color:'#0d9488',width:28,height:28,borderRadius:7,cursor:'pointer',fontSize:14,fontWeight:700,flexShrink:0}}>＋</button>
                                     <button onClick={async()=>{
-                                      const exKey=`${p.place_id}||${selectedCity._koName||selectedCity.name}_${lang}`
+                                      const exKey=`${p.place_id}||${selectedCity._koName||selectedCity.name}_${ATTR_LANG}`
                                       setExcludedIds(prev=>new Set(prev).add(exKey))
                                       const ok=await addExcludedAttraction(exKey)
                                       if(!ok){ alert('제외 저장 실패'); setExcludedIds(prev=>{const st=new Set(prev); st.delete(exKey); return st}) }
@@ -4590,7 +4594,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                               </div>
                               )
                             )}
-                            {hotspots.filter(place=>{const ck=`${selectedCity._koName||selectedCity.name}_${lang}`; return !excludedIds.has(place.place_id) && !excludedIds.has(`${place.place_id}||${ck}`)}).map((place,idx)=>(
+                            {hotspots.filter(place=>{const ck=`${selectedCity._koName||selectedCity.name}_${ATTR_LANG}`; return !excludedIds.has(place.place_id) && !excludedIds.has(`${place.place_id}||${ck}`)}).map((place,idx)=>(
                               <a key={idx} href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.name)}&query_place_id=${place.place_id||''}`}
                                 target="_blank" rel="noopener noreferrer"
                                 style={{textDecoration:'none',background:'white',border:'1px solid #ede8e0',borderRadius:12,overflow:'hidden',cursor:'pointer',transition:'all .2s'}}>
@@ -4614,7 +4618,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                                         {place.user_ratings_total && <span style={{fontSize:9,color:'#c8b8a8'}}>({place.user_ratings_total.toLocaleString()})</span>}
                                       </div>
                                     )}
-                                    {(place.vicinity||place.formatted_address) && <div style={{fontSize:10,color:'#b0a89e',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{place.vicinity||place.formatted_address}</div>}
+                                    {spotAddr(place) && <div style={{fontSize:10,color:'#b0a89e',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{spotAddr(place)}</div>}
                                     {place.opening_hours && (
                                       <div style={{fontSize:9,color:place.opening_hours.open_now?'#6fa870':'#c07060',fontWeight:600,marginTop:3}}>
                                         {place.opening_hours.open_now?t('openNow'):t('closedNow')}</div>
@@ -4675,7 +4679,7 @@ Write all descriptive text in ${langName}, but keep the food authentic to ${coun
                                     {place.place_id && (
                                       <button onClick={async(e)=>{e.preventDefault();e.stopPropagation()
                                         if(!confirm(`"${place.name}"을(를) 추천에서 영구 제외할까요?`)) return
-                                        const exKey=`${place.place_id}||${selectedCity._koName||selectedCity.name}_${lang}`   // 도시별 격리: 인접 도시에 영향 없음
+                                        const exKey=`${place.place_id}||${selectedCity._koName||selectedCity.name}_${ATTR_LANG}`   // 도시별 격리: 인접 도시에 영향 없음
                                         setExcludedIds(prev=>new Set(prev).add(exKey))
                                         const ok=await addExcludedAttraction(exKey)
                                         if(!ok){ alert('제외 저장 실패'); setExcludedIds(prev=>{const s=new Set(prev); s.delete(exKey); return s}) }
