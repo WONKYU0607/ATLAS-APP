@@ -9,7 +9,7 @@ const FOLD = [[HL, FL, .5], [HR, FR, .5], [SL, WL, .42], [SR, WR, .42]], HIP = [
 const a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3(), M = new T.Matrix4(), X = new T.Vector3(), Y = new T.Vector3(), Z = new T.Vector3(), q0 = new T.Quaternion(), q1 = new T.Quaternion(), Q = { x: 0, z: 0 }, A = { x: 0, y: 0, z: 0 }, E = { x: 0, y: 0, z: 0 }, a0 = new T.Vector3()
 export class Rag {
   constructor() { this.p = new Float32Array(N * 3); this.o = new Float32Array(N * 3); this.L = LINK.map(() => 0); this.F = FOLD.map(() => 0); this.Qb = new T.Quaternion(); this.on = false; this.hit = 0 }
-  bind(H) { if (this.H === H) return; this.H = H; this.B = []; this.all = []; H.mesh.traverse(x => { if (!x.isBone) return; this.all.push({ b: x, q: new T.Quaternion(), s: new T.Quaternion() }); const k = x.name.replace(/[_\s]/g, '').replace('Bip01', ''); if (k in NAME) this.B[NAME[k]] = x; if (k === 'Pelvis') this.pel = x; if (k === 'Neck') this.neck = x }); this.pp = new T.Vector3(); this.p0 = new T.Vector3() }
+  bind(H) { if (this.H === H) return; this.H = H; this.B = []; this.all = []; H.mesh.traverse(x => { if (!x.isBone) return; this.all.push({ arm: /Arm|arm|Hand|Finger|Neck|Head/.test(x.name), b: x, q: new T.Quaternion(), s: new T.Quaternion() }); const k = x.name.replace(/[_\s]/g, '').replace('Bip01', ''); if (k in NAME) this.B[NAME[k]] = x; if (k === 'Pelvis') this.pel = x; if (k === 'Neck') this.neck = x }); this.pp = new T.Vector3(); this.p0 = new T.Vector3() }
   get(i, v) { return v.fromArray(this.p, i * 3) }
   // 몸통의 방향: 오른쪽→왼쪽이 X, 골반→어깨가 Y
   frame(q) { X.fromArray(this.p, HL * 3).sub(a.fromArray(this.p, HR * 3)).add(a.fromArray(this.p, SL * 3)).sub(a.fromArray(this.p, SR * 3)).normalize(); Y.fromArray(this.p, SL * 3).add(a.fromArray(this.p, SR * 3)).sub(a.fromArray(this.p, HL * 3)).sub(a.fromArray(this.p, HR * 3)).normalize(); Z.crossVectors(X, Y).normalize(); Y.crossVectors(Z, X); return q.setFromRotationMatrix(M.makeBasis(X, Y, Z)) }
@@ -46,6 +46,12 @@ export class Rag {
   // 일어나기: 누운 자세를 기억해 두고 평소 동작으로 서서히 섞는다
   facing() { this.frame(this.Qb); const up = Z.y; const s = up > 0 ? -1 : 1; return Math.atan2(Y.x * s, Y.z * s) }
   keep() { for (const e of this.all) e.q.copy(e.b.quaternion); this.pp.copy(this.pel.position) }
-  mix(k) { const e = k * k * (3 - 2 * k); for (const q of this.all) { q.s.copy(q.b.quaternion); q.b.quaternion.copy(q.q).slerp(q.s, e) } this.pel.position.lerpVectors(this.pp, this.p0, e) }
+  // 일어선 뒤의 자세를 기억했다가 섞기 전에 매번 되돌린다 (섞인 값이 쌓이지 않게)
+  goal() { for (const e of this.all) (e.t ||= new T.Quaternion()).copy(e.b.quaternion) }
+  rest() { for (const e of this.all) e.b.quaternion.copy(e.t) }
+  // 팔과 머리는 먼저 제자리로 온다. 안 그러면 만세를 하며 일어선다
+  mix(k) { const S = (k) => k * k * (3 - 2 * k), e = S(k), f = S(Math.min(1, k * 2.4)); for (const q of this.all) { q.s.copy(q.b.quaternion); q.b.quaternion.copy(q.q).slerp(q.s, q.arm ? f : e) } this.pel.position.lerpVectors(this.pp, this.p0, e) }
+  // 일어나는 동안 몸에서 가장 낮은 곳이 땅에 닿도록 올리거나 내릴 높이
+  lift(g, k) { this.H.mesh.updateMatrixWorld(true); let m = -9; for (let i = 0; i < N; i++) { this.B[i].getWorldPosition(a); m = Math.max(m, g + RAD[i] - a.y) } this.pel.getWorldPosition(a); m = Math.max(m, g + .11 - a.y); return m * Math.min(1, (1 - k) * 5) }
   end() { this.on = false; if (this.pel) this.pel.position.copy(this.p0) }
 }
