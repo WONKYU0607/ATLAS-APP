@@ -93,7 +93,8 @@ export function buildTile(buf, Z, X, Y, origin, styleId, marks = [], dem = null)
         const ow = t.oneway === 1 || t.oneway === -1; if (t.oneway === -1) pts.reverse()
         const o = { cls, pts, ow, rail, h: rail ? 1.7 : R[ow ? 1 : 0] * (t.ramp ? .7 : 1), sw: rail || t.ramp ? 0 : R[2], g: rail ? -1 : R[3], br: t.brunnel === 'bridge', steps, drive: !rail && R[3] >= 1 && cls !== 'busway' && !(cls === 'service' && /parking|drive/.test(t.service || '')) }
         o.hs = []; for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i]; let cl = 99; if (o.g > 0 && o.g < 5) for (const k of [.15, .5, .85]) { const x = a[0] + (b[0] - a[0]) * k, z = a[1] + (b[1] - a[1]) * k; walls.near(x, z, o.h + 1, s => { cl = Math.min(cl, segDist(x, z, s)) }) }
-          const w = Math.max(1.7, Math.min(o.h, cl - .35)); o.hs.push(w); const s = [a[0], a[1], b[0], b[1], w, o.sw, o]; rg.add(a[0], a[1], b[0], b[1], s) }
+          let w = Math.max(1.7, Math.min(o.h, cl - .35)); if (o.sw && cl - w < 1.5) w = Math.min(w, Math.max(ow ? 1.9 : o.g >= 3 ? 3 : 2.3, cl - 1.5)) // 건물이 바짝 붙은 길은 차도를 조금 좁혀 걸을 자리를 남긴다
+          o.hs.push(w); const s = [a[0], a[1], b[0], b[1], w, o.sw, o]; rg.add(a[0], a[1], b[0], b[1], s) }
         if (o.g >= 2) for (const q of pts) { const k = nk(q); const c = nodeN.get(k) || { n: 0, set: new Set(), x: q[0], z: q[1], w: 0 }; c.n++; c.set.add(o); c.w = Math.max(c.w, o.h); nodeN.set(k, c) }
         roads.push(o) } } }
   const junc = new Grid(24), jl = []; for (const c of nodeN.values()) { let arms = 0; for (const o of c.set) { const e = nk(o.pts[0]) === nk([c.x, c.z]) || nk(o.pts[o.pts.length - 1]) === nk([c.x, c.z]); arms += e ? 1 : 2 } if (arms >= 3) { c.arms = arms; jl.push(c); junc.add(c.x - c.w - 2, c.z - c.w - 2, c.x + c.w + 2, c.z + c.w + 2, c) } }
