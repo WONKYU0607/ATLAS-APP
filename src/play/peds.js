@@ -31,5 +31,5 @@ export class Peds {
       const vx = (p.x - px) / dt, vz = (p.z - pz) / dt, sp = Math.hypot(vx, vz), still = p.spot && p.rest > 0; p.stuck = p.flee <= 0 && sp < .15 && !still ? p.stuck + dt : 0; if (p.stuck > 3) { p.on = false; continue } p.y += (this.W.floor(p.x, p.z, p.y + 1) - p.y) * (1 - Math.exp(-12 * dt)); if (sp > .3) { const t = Math.atan2(vx, vz), da = Math.atan2(Math.sin(t - p.ry), Math.cos(t - p.ry)); p.ry += da * (1 - Math.exp(-7 * dt)) }
       p.sp += (Math.min(5.5, still ? 0 : sp) - p.sp) * (1 - Math.exp(-8 * dt)) } }
   // 화면을 그릴 때: 보이는 사람만 올린다
-  draw(cam, yaw, dt) { const C = this.C, sx = Math.sin(yaw), sz = Math.cos(yaw); C.begin(); for (const p of this.l) { if (!p.on) continue; const x = p.x - cam.x, z = p.z - cam.z, d = Math.hypot(x, z); if (d < 1.5 || d > 12 && (x * sx + z * sz) / d < .25) continue; C.add(p, dt, d > 20) } C.end() }
+  draw(cam, yaw, dt) { const C = this.C, sx = Math.sin(yaw), sz = Math.cos(yaw); C.begin(); for (const p of this.l) { if (!p.on) continue; const x = p.x - cam.x, z = p.z - cam.z, d = Math.hypot(x, z); if (d < 2.3 || d > 12 && (x * sx + z * sz) / d < .25) continue; C.add(p, dt, d > 20) } C.end() }
 }

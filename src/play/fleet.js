@@ -1,6 +1,7 @@
 // 거리의 차: 차종마다 옆·위·앞·뒤 그림을 입힌 차체 하나를 만들고, 같은 차종은 한 번에 그린다 (차가 늘어도 그리는 횟수는 그대로)
 import * as T from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { grime } from './mats.js'
 const TAU = Math.PI * 2
 // 부드러운 곡선 (점 사이를 튀지 않게 잇는다)
 const curve = (P) => { const n = P.length, m = P.map((p, i) => { if (!i || i === n - 1) return 0; const a = (P[i][1] - P[i - 1][1]) / (P[i][0] - P[i - 1][0]), b = (P[i + 1][1] - P[i][1]) / (P[i + 1][0] - P[i][0]); return a * b <= 0 ? 0 : 2 * a * b / (a + b) }); m[0] = n > 1 ? (P[1][1] - P[0][1]) / (P[1][0] - P[0][0]) * .6 : 0; m[n - 1] = n > 1 ? (P[n - 1][1] - P[n - 2][1]) / (P[n - 1][0] - P[n - 2][0]) * .6 : 0; return (x) => { if (x <= P[0][0]) return P[0][1]; if (x >= P[n - 1][0]) return P[n - 1][1]; let i = 1; while (P[i][0] < x) i++; const a = P[i - 1], b = P[i], h = b[0] - a[0], t = (x - a[0]) / h, u = t * t, v = u * t; return (2 * v - 3 * u + 1) * a[1] + (v - 2 * u + t) * h * m[i - 1] + (3 * u - 2 * v) * b[1] + (v - u) * h * m[i] } }
@@ -72,7 +73,7 @@ function build(kind) { const S = SPEC[kind], hl = S.L / 2, hw = S.W / 2, sil = c
   both(rect(1080, 0, 40, 40), '#fff', '#f00'); both(rect(1080, 40, 40, 40), '#161718', D); both(rect(1080, 80, 40, 40), '#dcdcd8', '#000'); both(rect(1080, 120, 40, 40), '#fff4cf', '#00f')
   const tx = (q, srgb) => { const t = new T.CanvasTexture(q); if (srgb) t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t }
   return { geo: mergeGeometries(parts), map: tx(cc, 1), mask: tx(mc, 0), sign: S.sign, S } }
-const bodyMat = (b) => { const m = new T.MeshStandardMaterial({ map: b.map, alphaTest: .5, roughness: 1, metalness: 0, envMapIntensity: 1.25 }); m.onBeforeCompile = (s) => { s.uniforms.mk = { value: b.mask }; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D mk;vec3 mq;').replace('#include <color_fragment>', 'mq=texture2D(mk,vMapUv).rgb;\n#if defined(USE_COLOR) || defined(USE_INSTANCING_COLOR)\ndiffuseColor.rgb*=mix(vec3(1.),vColor.rgb,mq.r);\n#endif\n').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(mix(.78,.24,mq.r),.05,mq.g);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=mq.r*.22+mq.g*.35;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=diffuseColor.rgb*mq.b*.55;') }; m.customProgramCacheKey = () => 'fleet'; return m }
+const bodyMat = (b) => { const m = new T.MeshStandardMaterial({ map: b.map, alphaTest: .5, roughness: 1, metalness: 0, envMapIntensity: 1.25 }); m.onBeforeCompile = (s) => { s.uniforms.mk = { value: b.mask }; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D mk;vec3 mq;').replace('#include <color_fragment>', 'mq=texture2D(mk,vMapUv).rgb;\n#if defined(USE_COLOR) || defined(USE_INSTANCING_COLOR)\ndiffuseColor.rgb*=mix(vec3(1.),vColor.rgb,mq.r);\n#endif\n').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(mix(.78,.24,mq.r),.05,mq.g);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=mq.r*.22+mq.g*.35;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=diffuseColor.rgb*mq.b*.55;') }; m.customProgramCacheKey = () => 'fleet'; return grime(m) }
 export const KINDS = Object.keys(SPEC)
 export const isLong = (k) => k === 'bus'
 export class Fleet {
