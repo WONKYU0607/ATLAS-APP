@@ -3,7 +3,7 @@ import * as T from 'three'
 import { grainT } from './mats.js'
 import { DEF, LITE } from './gfx.js'
 const f = (v) => v.toFixed(3)
-const VS = (s) => { s.uniforms.gT = grainT; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;varying vec3 vON;varying vec3 vOd;').replace('#include <begin_vertex>', `#include <begin_vertex>
+const VS = (s, drv) => { if (drv) s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aD;flat varying float vDr;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDr=aD;'); s.uniforms.gT = grainT; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;varying vec3 vON;varying vec3 vOd;').replace('#include <begin_vertex>', `#include <begin_vertex>
 vO=position;vON=normal;{mat4 W=modelMatrix;
 #ifdef USE_INSTANCING
 W=modelMatrix*instanceMatrix;
@@ -15,15 +15,15 @@ vec3 h33(vec3 p){return vec3(h3(p),h3(p+17.3),h3(p+41.9));}`
 // A: {ax 앞바퀴 축, 뒷바퀴 축, r 바퀴, hl 길이 절반, sill 바닥}, mask: 도장·유리·등 구분 그림을 쓰는지
 export function carPaint(m, A, mask) { const old = m.onBeforeCompile, key = m.customProgramCacheKey?.bind(m), P = mask ? 'mq.r' : '1.'
   m.clearcoat = LITE ? 0 : 1; m.clearcoatRoughness = .04; m.ior = 1.5
-  m.onBeforeCompile = (s, r) => { old && old.call(m, s, r); VS(s); s.uniforms.cA = { value: new T.Vector4(A.ax[0], A.ax[1], A.r, A.hl) }; s.uniforms.cB = { value: new T.Vector2(A.sill, A.cab ? 1 : 0) }; if (A.cab) { s.uniforms.cC = { value: new T.Vector4(...A.cab) }; s.uniforms.cW = { value: A.hw } }
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec4 cA;uniform vec2 cB;${A.cab ? 'uniform vec4 cC;uniform float cW;' : ''}float dirt,chip;${HD}
+  m.onBeforeCompile = (s, r) => { old && old.call(m, s, r); VS(s, A.cab); s.uniforms.cA = { value: new T.Vector4(A.ax[0], A.ax[1], A.r, A.hl) }; s.uniforms.cB = { value: new T.Vector2(A.sill, A.cab ? 1 : 0) }; if (A.cab) { s.uniforms.cC = { value: new T.Vector4(...A.cab) }; s.uniforms.cW = { value: A.hw } }
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec4 cA;uniform vec2 cB;${A.cab ? 'uniform vec4 cC;uniform float cW;flat varying float vDr;' : ''}float dirt,chip;${HD}
 ${A.cab ? `// 유리 너머: 맞은편 창, 좌석, 운전자까지 시선을 따라가 찾는다
 vec3 cabin(vec3 p,vec3 d){vec3 lo=vec3(cC.y,cB.x+.25,-cW*.74),hi=vec3(cC.x,cC.w,cW*.74),t3=max((lo-p)/d,(hi-p)/d);float tm=max(0.,min(t3.x,min(t3.y,t3.z)));vec3 e=p+d*tm;vec3 c=vec3(.012);
 if(tm==t3.y)c=d.y>0.?vec3(.050,.047,.042):vec3(.010);else if(e.y>cC.z+.04){float mid=mix(cC.y,cC.x,.48);float pil=tm==t3.z?step(.05,abs(e.x-mid)):1.;c=mix(vec3(.018),mix(vec3(.10,.10,.098),vec3(.26,.31,.36),smoothstep(-.02,.22,d.y+(h3(floor(vec3(e.x*3.,e.z*3.,1.)))-.5)*.10)),pil);}
 float L=cC.x-cC.y,bt=tm;vec3 sc=vec3(.030,.029,.028);for(int i=0;i<2;i++){float sx=i==0?cC.x-L*.50:cC.x-L*.86;if(L<1.5&&i==1)break;
 for(int k=0;k<2;k++){float sz=(k==0?-.40:.40)*cW;float t=(sz-p.z)/d.z;if(t>0.&&t<bt){vec2 q=p.xy+d.xy*t-vec2(sx,cC.z);q.x+=q.y*.22;if((abs(q.x)<.075&&q.y<.14)||(abs(q.x)<.05&&q.y>.17&&q.y<.34)){bt=t;c=sc*(1.+.7*smoothstep(-.1,.3,q.y));}}
 t=(sx-p.x)/d.x;if(t>0.&&t<bt){vec2 q=p.zy+d.zy*t-vec2(sz,cC.z);float w=abs(q.x);if((w<.24-.05*smoothstep(0.,.14,q.y)&&q.y<.14)||(w<.12&&q.y>.17&&q.y<.34)||(w<.07&&w>.05&&q.y<.2)){bt=t;c=sc*(1.+.7*smoothstep(-.1,.3,q.y));}}}}
-{vec3 o=p-vec3(cC.x-L*.50+.17,cC.z+.22,-.40*cW);float b=dot(o,d),q=b*b-dot(o,o)+.0092;if(q>0.&&-b-sqrt(q)>0.&&-b<bt+.1){vec3 n=(o+d*(-b-sqrt(q)))*9.;c=mix(vec3(.13,.080,.058),vec3(.012,.011,.010),smoothstep(-.12,.02,n.y*.45-n.x*.6))*(.7+.5*n.y);bt=-b;}
+if(vDr>.5){vec3 o=p-vec3(cC.x-L*.50+.17,cC.z+.22,-.40*cW);float b=dot(o,d),q=b*b-dot(o,o)+.0092;if(q>0.&&-b-sqrt(q)>0.&&-b<bt+.1){vec3 n=(o+d*(-b-sqrt(q)))*9.;c=mix(vec3(.13,.080,.058),vec3(.012,.011,.010),smoothstep(-.12,.02,n.y*.45-n.x*.6))*(.7+.5*n.y);bt=-b;}
 o=(p-vec3(cC.x-L*.50+.10,cC.z-.16,-.40*cW))*vec3(1.,.62,.62);vec3 dd=d*vec3(1.,.62,.62);float a=dot(dd,dd);b=dot(o,dd);q=b*b-a*(dot(o,o)-.022);if(q>0.){float t=(-b-sqrt(q))/a;if(t>0.&&t<bt)c=vec3(.045,.05,.062)*(.8+.4*h3(vec3(3.)));}}
 return c;}` : ''}`)
     .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
