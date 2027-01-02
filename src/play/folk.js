@@ -16,6 +16,6 @@ export class Person {
     // 걷기와 뛰기의 발 박자를 맞춰 섞는다
     const Lw = W.sp * W.getClip().duration, Lr = R.sp * R.getClip().duration, L = Lw + (Lr - Lw) * this.r, hz = Math.max(.15, v) / L * (ground ? 1 : .12); W.timeScale = hz * W.getClip().duration; R.timeScale = hz * R.getClip().duration; if (this.r > .02 && this.r < .98) { const ph = W.time / W.getClip().duration; R.time = ph * R.getClip().duration } this.land *= Math.exp(-8 * dt); this.mx.update(dt); this.mesh.children[0].position.y = -.10 * this.land }
 }
-const SP = { m: { idle: ['idle', 0], walk: ['walk', 1.01], run: ['run', 2.88] }, f: { idle: ['idle', 0], walk: ['walk', 1.21], run: ['run', 2.77] }, hero: { idle: ['idle', 0], walk: ['walkF2', 2.0], run: ['runF', 5.84] } }
-export const person = async (k, hero) => { const g = k[0], [o, c] = await Promise.all([getBody(k), getClips(g)]); return new Person(o, c, hero ? SP.hero : SP[g]) }
-export const CROWD = { kr: ['f1', 'm2', 'f3', 'm4', 'f2', 'm3', 'm5', 'f4'], us: ['m3', 'f5', 'm5', 'f4', 'm4', 'f1', 'm2', 'f2'] }
+const SP = { m: { idle: ['idle', 0], walk: ['walk', 1.01], run: ['run', 2.88] }, f: { idle: ['idle', 0], walk: ['walk', 1.21], run: ['run', 2.77] }, hm: { idle: ['idle', 0], walk: ['walkF2', 2.0], run: ['runF', 5.84] }, hf: { idle: ['idle', 0], walk: ['walkF2', 1.92], run: ['runF', 5.38] } }
+export const person = async (k, hero) => { const g = k[0], [o, c] = await Promise.all([getBody(k), getClips(g)]); return new Person(o, c, SP[hero ? 'h' + g : g]) }
+export const CROWD = { kr: ['f1', 'm2', 'f3', 'm4', 'f2', 'm3', 'm5', 'f5'], us: ['m3', 'f5', 'm5', 'f3', 'm4', 'f1', 'm2', 'f2'] }
