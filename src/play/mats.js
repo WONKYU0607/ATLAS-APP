@@ -40,22 +40,25 @@ vec3 Tn=fl?vec3(1.,0.,0.):normalize(vec3(-wn.z,0.,wn.x)),Bn=fl?vec3(0.,0.,1.):ve
 vec3 wc=diffuseColor.rgb;bool red=wc.r>wc.b*1.9&&wc.r<.42;float hs=hh(vec2(sd,7.));
 float ly=red?1.:kd>5.5&&kd<6.5?3.:kd>2.5&&kd<3.5?5.:hs<.30?0.:hs<.62?2.:hs<.86?3.:4.;if(fl||kd<.5)ly=red&&!fl?1.:3.;float sz=ly<1.5?2.:ly<2.5?3.6:ly<3.5?3.:ly<4.5?3.6:2.4;
 vec3 al=texture(wA,vec3(M/sz,ly)).rgb,nm=texture(wN,vec3(M/sz,ly)).rgb;float nk=clamp(1.3-dist/55.,0.,1.);
-float gr=ns(vec2(M.x*1.3,M.y*.13))*.55+ns(M*.21+sd)*.45;{float wl=dot(wc,vec3(.3,.6,.1));wc=red?mix(vec3(wl),wc,.42)*1.15:mix(vec3(wl),wc,.62)*1.12;}wc*=al*2.05*(1.12-.42*smoothstep(.35,.85,gr));
+float gr=ns(vec2(M.x*1.3,M.y*.13))*.55+ns(M*.21+sd)*.45;{float wl=dot(wc,vec3(.3,.6,.1));wc=red?mix(vec3(wl),wc,.52)*1.14:mix(vec3(wl),wc,.86)*1.08;}wc*=al*2.05*(1.12-.42*smoothstep(.35,.85,gr));
 if(fl){wc*=.78+.4*ns(M*.35);if(cameraPosition.y<vP.y)wc=vec3(.16,.16,.155);}
 vec2 FW=fwidth(vW),MX=vec2(dFdx(M.x),dFdy(M.x)),UX=vec2(dFdx(vW.x),dFdy(vW.x)),MY=vec2(dFdx(M.y),dFdy(M.y)),UY=vec2(dFdx(vW.y),dFdy(vW.y));vec3 gN=normalize(wn+((nm.x-.5)*Tn+(nm.y-.5)*Bn)*(ly>2.5&&ly<3.5?.7:2.)*nk);float gm=0.;vec3 gl=vec3(0.);
 if(kd>.5){vec2 c=floor(vW),f=vW-c,w=max(FW*.75,vec2(.002));float fa=clamp(max(w.x,w.y)*1.7-.25,0.,1.);float r=hh(c+sd*1.7),r2=hh(c.yx*1.3+sd),r3=hh(c*2.7+sd*.3);
  vec2 dM=MX,dU=UX;float cw=clamp(length(dM)/max(length(dU),1e-6),.5,9.),sg=dot(dM,dU)<0.?-1.:1.,ch=clamp(length(MY)/max(length(UY),1e-6),1.,9.);vec2 cs=vec2(cw,ch);
  vec3 vd=normalize(vP-cameraPosition);vec3 vt=vec3(dot(vd,Tn)*sg,vd.y,max(.06,-dot(vd,wn)));
  vec2 a=vec2(.2,.24),b=vec2(.8,.80);float mu=.5,dp=.17,sp=0.,mt=0.;vec3 fc=vec3(.045,.048,.05);
- if(kd<1.5){a=vec2(.16,.24);b=vec2(.84,.80);if(hh(vec2(sd,2.))>.45)fc=vec3(.50,.51,.52);}
+ if(kd<1.5){a=vec2(.16,.24);b=vec2(.84,.80);float q=hh(vec2(sd,2.));fc=q>.62?vec3(.62):q>.45?vec3(.30,.20,.13):fc;}
  else if(kd<2.5){a=vec2(-.3,.28);b=vec2(1.3,.84);mu=1.;dp=.12;mt=.15;}
  else if(kd<3.5){a=vec2(.02,.03);b=vec2(.98,.97);mu=0.;dp=.05;mt=.42;fc=vec3(.16,.17,.18);}
  else if(kd<4.5){a=vec2(.035,.045);b=vec2(.965,.70);mu=.34;dp=.24;sp=1.;}
  else if(kd<5.5){a=vec2(.28,.3);b=vec2(.72,.76);fc=vec3(.58);}
  else if(kd<6.5){a=vec2(.04,.30);b=vec2(.96,.90);mu=.25;dp=.10;fc=vec3(.52,.53,.53);}
- else{a=vec2(.24,.06);b=vec2(.76,.94);mu=0.;dp=.14;mt=.2;}
+ else if(kd<7.5){a=vec2(.24,.06);b=vec2(.76,.94);mu=0.;dp=.14;mt=.2;}
+ else{a=vec2(.10,.30);b=vec2(.90,.82);mu=.34;dp=.13;fc=hh(vec2(sd,3.))>.5?vec3(.60):vec3(.06);}
  float pk=smoothstep(95.,45.,dist);vec2 f2=f+vt.xy/vt.z*dp*pk/cs;float m=mix(bx(f,a,b,w),clamp((min(b.x,1.)-max(a.x,0.))*(b.y-a.y),0.,1.),fa);float in2=step(a.x,f2.x)*step(f2.x,b.x)*step(a.y,f2.y)*step(f2.y,b.y);
  if(kd>5.5&&kd<6.5)wc*=mix(.82,1.,smoothstep(.27,.30,f.y))*(f.y<.045?.7:1.);if(kd>1.5&&kd<2.5)wc*=.94;
+ // 아파트 색띠, 층 사이 색판: 건물마다 다르게
+ {float q=hh(vec2(sd,5.));vec3 ac=q<.2?vec3(.05,.13,.28):q<.38?vec3(.06,.17,.10):q<.54?vec3(.42,.15,.04):q<.68?vec3(.20,.035,.04):q<.84?vec3(.07,.075,.08):vec3(.36,.25,.09);float on=0.;if(kd>5.5&&kd<6.5)on=step(mod(c.x+floor(q*40.),7.),.5)*.85;else if(kd>7.5)on=(1.-step(a.y-.03,f.y)*step(f.y,b.y+.03))*step(.55,hh(vec2(sd,8.)))*.72;else if(kd<1.5)on=step(a.x,f.x)*step(f.x,b.x)*step(f.y,a.y)*step(.7,hh(vec2(sd,9.)))*.7;if(on>0.)wc=mix(wc,ac*(al/.5)*1.3,on*(1.-fa*.4));}
  if(m>.001){vec2 g=clamp((f2-a)/(b-a),0.,1.);
   // 창틀
   vec2 fw=vec2(.055/cw,.055/ch)/(b-a),e2=min(g,1.-g);float fm=max(smoothstep(fw.x+w.x,fw.x,e2.x),smoothstep(fw.y+w.y,fw.y,e2.y));if(mu>0.){float q=abs(fract(g.x/mu+.5)-.5)*mu;fm=max(fm,smoothstep(fw.x*.6+w.x,fw.x*.6,q));}if(sp>.5){float q=abs(g.y-.76);fm=max(fm,smoothstep(fw.y*.7+w.y,fw.y*.7,q));}fm*=1.-fa;
@@ -65,7 +68,7 @@ if(kd>.5){vec2 c=floor(vW),f=vW-c,w=max(FW*.75,vec2(.002));float fa=clamp(max(w.
   ro=tm==tt.z?rc*.55:tm==tt.y?(vt.y>0.?rc*(.9+1.6*step(.72,r2)*step(abs(fract(dz*2.)-.5),.12)):rc*.35):rc*.7;ro*=li*mix(1.1,.45,dz)*.34;
   if(sp>.5){vec3 bk=textureLod(tI,vec2((floor(r*4.)+clamp(hp.x,.02,.98))/4.,clamp(hp.y*1.2,.01,.99)),clamp(log2(max(FW.y*400.,1.)),0.,6.)).rgb;ro=(tm==tt.z?bk*.55:tm==tt.y?(vt.y>0.?vec3(.42,.39,.33):vec3(.10,.085,.07)):mix(rc,bk,.4)*.8)*mix(1.,.62,dz)*.62;}
   else{float op=.25+.75*r;float cu=step(r3,.66)*step(1.-op,g.y)*step(r2<.5?g.x:1.-g.x,.52+.5*step(.4,r));float stp=.86+.14*sin(g.y*ch*150.)*(1.-fa)*pk;vec3 bl=mix(vec3(.30,.285,.25),vec3(.20,.21,.215),step(.5,r2))*stp*.85;ro=mix(ro,bl,cu*.92);}}
-  vec3 rf=reflect(vd,normalize(wn+(nm.xyz-.5)*.0+vec3(ns(M*.35+sd)-.5,ns(M*.31+9.)-.5,0.)*.020));float fr=mix(.05,1.,pow(1.-clamp(-dot(vd,wn),0.,1.),5.));fr=clamp(fr+mt+.035,0.,1.);vec3 en=env(rf,vP);vec3 gc=mix(ro,en*mix(vec3(1.),vec3(.72,.84,.90),mt),fr);
+  vec3 rf=reflect(vd,normalize(wn+(nm.xyz-.5)*.0+vec3(ns(M*.35+sd)-.5,ns(M*.31+9.)-.5,0.)*.020));float fr=mix(.05,1.,pow(1.-clamp(-dot(vd,wn),0.,1.),5.));fr=clamp(fr+mt+.035,0.,1.);vec3 en=env(rf,vP);vec3 gt=sp>.5?vec3(1.):hh(vec2(sd,4.))<.3?vec3(.52,.78,1.):hh(vec2(sd,4.))<.52?vec3(.55,.92,.80):hh(vec2(sd,4.))<.66?vec3(1.,.78,.52):vec3(.86,.94,1.);vec3 gc=mix(ro*mix(vec3(1.),gt,.5),en*mix(vec3(1.),gt*1.05,clamp(mt*2.2,0.,1.)),fr);
   gc+=vec3(1.,.9,.72)*pow(max(dot(rf,SD),0.),900.)*2.2*step(.5,kd)*(1.-sp);
   gc*=mix(1.,.45,smoothstep(.86,1.,g.y)*(1.-fa)*(1.-mt));
   vec3 rv=f2.y>b.y?wc*.30:f2.y<a.y?wc*.95:wc*.55;
@@ -86,14 +89,17 @@ else if(kd<4.5){vec3 v=normalize(vP-cameraPosition);vec2 d1=vec2(ns(X*.55+uT*.45
 else if(kd<5.5){gc=GT(4.,3.)*(.72+.56*big);NT(4.,3.,1.)}
 else if(kd<6.5){float we=ns(X*7.)*.5+ns(X*23.)*.3+ns(X*1.3)*.2;float k=smoothstep(.70,.58,we+.06*clamp(1.-D/30.,0.,1.));gc=mix(GT(0.,4.)*1.0,vc*.80,k);}
 else if(kd<7.5){vec2 q=fract(X/.3),c=abs(fract(X*vec2(13.33))-.5);float dt=smoothstep(.36,.26,length(c)),ed=smoothstep(.02,.05,min(min(q.x,1.-q.x),min(q.y,1.-q.y)));gc=vec3(.50,.315,.035)*(.55+.6*big)*mix(.55,1.,ed)*mix(1.,1.18,dt*nk);gN=normalize(gN+vec3((fract(X.x*13.33)-.5),0.,(fract(X.y*13.33)-.5))*dt*1.2*nk);}
-else{gc=GT(2.,1.)*(.8+.4*big);NT(2.,1.,1.)}`
+else if(kd<8.5){gc=GT(2.,1.)*(.8+.4*big);NT(2.,1.,1.)}
+else{float h0=ns(X*2.1)+.5*ns(X*5.3),h1=ns((X+vec2(.12,0.))*2.1)+.5*ns((X+vec2(.12,0.))*5.3),h2=ns((X+vec2(0.,.12))*2.1)+.5*ns((X+vec2(0.,.12))*5.3);gc=vec3(.50,.41,.285)*(.80+.34*big)*(.93+.14*ns(X*31.));gN=normalize(gN+vec3(h0-h1,0.,h0-h2)*1.5*nk);gs=.95;}`
 const GU = (s) => { s.uniforms.nT = noiseT; s.uniforms.uT = U.uT; s.uniforms.gA = U.gA; s.uniforms.gN = U.gN; s.uniforms.uSky = U.uSky }, GD = 'uniform float uT;uniform mediump sampler2DArray gA;uniform mediump sampler2DArray gN_;uniform samplerCube uSky;', SDs = `vec3(${SUN.toArray().map(v => v.toFixed(4)).join()})`
 const gk = (s) => s.replaceAll('Grad(gN,', 'Grad(gN_,').replaceAll('dot(rf,SD)', `dot(rf,${SDs})`), nrm = '#include <normal_fragment_maps>\nnormal=normalize((viewMatrix*vec4(gN,0.)).xyz);'
 // 비스듬히 보면 길이 하늘빛을 살짝 받는다
 const sheen = `{vec3 v=normalize(vP-cameraPosition);float f=pow(1.-clamp(-dot(v,gN),0.,1.),5.);totalEmissiveRadiance+=vec3(.42,.47,.52)*f*.20*(1.15-gs);}`
 // 위에 깔린 것부터 그리고 이미 칠한 자리는 건너뛴다. 땅·길·선이 겹친 곳을 여러 번 칠하지 않게
 const ONE = { stencilWrite: true, stencilRef: 1, stencilFunc: T.NotEqualStencilFunc, stencilZPass: T.ReplaceStencilOp }
-export const layerMat = (bias) => { const m = new T.MeshLambertMaterial({ vertexColors: true, depthWrite: false, ...ONE }); m.onBeforeCompile = (s) => { GU(s); s.uniforms.gN_ = U.gN; world(s, 'attribute float aK;flat varying float vK;', 'vK=aK;'); s.vertexShader = s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n{float L=length(mvPosition.xyz);gl_Position=projectionMatrix*vec4(mvPosition.xyz*(1.-min(.3,(${bias.toFixed(3)}*(1.+L*.05))/L)),1.);}`); s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vP;varying vec3 vWN;flat varying float vK;${GD}\n${NOISE}`).replace('#include <color_fragment>', `#include <color_fragment>\nfloat kd=vK;${gk(GK)}\ndiffuseColor.rgb=gc;if(kd<3.5||kd>4.5)${sheen}`).replace('#include <normal_fragment_maps>', nrm) }; m.customProgramCacheKey = () => 'layer' + bias; return m }
+// 땅의 깊이만 먼저 그린다. 살짝 뒤로 밀어 두면 그 위의 길·선이 깜빡이지 않고, 길은 제 높이에 그려져 차바퀴나 발을 덮지 않는다
+export const depthMat = () => { const m = new T.MeshBasicMaterial({ colorWrite: false }); m.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n{float L=length(mvPosition.xyz);gl_Position=projectionMatrix*vec4(mvPosition.xyz*(1.+min(.3,(.5*(1.+L*.05))/L)),1.);}`) }; return m }
+export const layerMat = (bias) => { const m = new T.MeshLambertMaterial({ vertexColors: true, depthWrite: false, ...ONE }); m.onBeforeCompile = (s) => { GU(s); s.uniforms.gN_ = U.gN; world(s, 'attribute float aK;flat varying float vK;', 'vK=aK;'); s.vertexShader = s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n${bias ? `gl_Position.z-=${bias};` : ''}`); s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vP;varying vec3 vWN;flat varying float vK;${GD}\n${NOISE}`).replace('#include <color_fragment>', `#include <color_fragment>\nfloat kd=vK;${gk(GK)}\ndiffuseColor.rgb=gc;if(kd<3.5||kd>4.5)${sheen}`).replace('#include <normal_fragment_maps>', nrm) }; m.customProgramCacheKey = () => 'layer' + bias; return m }
 // 길이 없는 맨땅: 평지는 콘크리트·흙, 비탈은 숲 바닥
 export function landMat(green) { const m = new T.MeshLambertMaterial({ color: 0xffffff, depthWrite: false, ...ONE }); m.onBeforeCompile = (s) => { GU(s); s.uniforms.gN_ = U.gN; world(s); s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vP;varying vec3 vWN;${GD}\n${NOISE}`).replace('#include <color_fragment>', `#include <color_fragment>\n${gk(`
 #define GT(l_,z_) textureGrad(gA,vec3(X/z_,l_),Xx/z_,Xy/z_).rgb

@@ -14,7 +14,7 @@ export const loadCity = (c) => memo[c.name] ||= (async () => {
   const [d, n, x] = await Promise.all([get('cityCache/' + key, ['hotspots', 'manualHotspots']), names || fetch(koUrl).then(r => r.json()).catch(() => ({})), excl || get('config/excludedAttractions', ['ids']).catch(() => ({}))]); names = n; excl = x
   const ids = new Set(excl.ids || []), seen = new Set(), all = [...(d.hotspots || []), ...(d.manualHotspots || [])]
   const list = all.filter(p => p && p.place_id && !seen.has(p.place_id) && seen.add(p.place_id) && !ids.has(p.place_id) && !ids.has(p.place_id + '||' + key)).sort((a, b) => (b.user_ratings_total || 0) - (a.user_ratings_total || 0))
-    .map((p, i) => ({ id: p.place_id, rank: i + 1, name: names[p.place_id] || p.name, lat: p.geometry?.location?.lat, lng: p.geometry?.location?.lng })).filter(p => isFinite(p.lat) && isFinite(p.lng))
+    .map((p, i) => ({ id: p.place_id, rank: i + 1, name: names[p.place_id] || p.name, lat: p.geometry?.location?.lat, lng: p.geometry?.location?.lng, n: p.user_ratings_total || 0 })).filter(p => isFinite(p.lat) && isFinite(p.lng))
   if (!list.length) throw new Error('empty')
   return list
 })().catch(e => { delete memo[c.name]; throw e })
