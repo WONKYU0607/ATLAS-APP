@@ -3,7 +3,7 @@ import { DEF, LITE } from './gfx.js'
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js'
 import { LightProbeGenerator } from 'three/examples/jsm/lights/LightProbeGenerator.js'
 export const HAZE = 0xb9c7d2
-export const SUN = new T.Vector3(-.50, .62, .60).normalize()
+export const SUN = new T.Vector3(-.431, .745, .517).normalize() // 하늘 사진 속 해와 같은 높이
 // 안개도 하늘 끝과 같은 빛의 세기로 섞고, 색 변환은 마지막에 함께 거친다
 export const hazeC = () => new T.Color(HAZE).multiplyScalar(1.05)
 const hz = (h) => { const c = new T.Color(h); const o = {}; c.getRGB(o, T.SRGBColorSpace); return `vec3(${o.r.toFixed(3)},${o.g.toFixed(3)},${o.b.toFixed(3)})` }
@@ -154,7 +154,11 @@ gc=mix(a,b,k);gN=normalize(gN+vec3(q.x,0.,-q.y)*2.*nk*.8);`.replace('gc=mix', 'v
 // ── 하늘: 실제로 찍은 하늘 사진 (CC0) ──
 export async function makeSky(r) { let t = null; try { t = await new EXRLoader().loadAsync('play/sky.exr') } catch { /* 못 받으면 단색 하늘 */ } if (t) { t.wrapS = T.RepeatWrapping; t.minFilter = t.magFilter = T.LinearFilter }
   // 사진 속 해의 위치를 찾아 그림자 방향과 맞춘다
-  let rot = 0; if (t) { const { data, width: w, height: h } = t.image, half = data instanceof Uint16Array; let bi = 0, bv = -1; for (let i = 0; i < w * h; i++) { const v = half ? T.DataUtils.fromHalfFloat(data[i * 4 + 1]) : data[i * 4 + 1]; if (v > bv) { bv = v; bi = i } } const u = (bi % w + .5) / w; rot = (u - .5) * Math.PI * 2 - Math.atan2(SUN.z, SUN.x) }
+  let rot = 0; if (t) { const { data, width: w, height: h } = t.image, half = data instanceof Uint16Array; let bi = 0, bv = -1; for (let i = 0; i < w * h; i++) { const v = half ? T.DataUtils.fromHalfFloat(data[i * 4 + 1]) : data[i * 4 + 1]; if (v > bv) { bv = v; bi = i } } const u = (bi % w + .5) / w; rot = (u - .5) * Math.PI * 2 - Math.atan2(SUN.z, SUN.x)
+    // 사진의 해 둘레에는 압축하다 생긴 깨진 값(음수, 지나치게 밝은 점)이 있다. 잘라 낸 뒤 둘레를 부드럽게 흐려 검은 점과 얼룩을 없앤다
+    const rd = (i) => half ? T.DataUtils.fromHalfFloat(data[i]) : data[i], wr = (i, v) => { data[i] = half ? T.DataUtils.toHalfFloat(v) : v }, X = bi % w, Y = bi / w | 0; for (let i = 0; i < w * h; i++) for (let c = 0; c < 3; c++) { const v = rd(i * 4 + c); if (!(v >= 0 && v <= 6)) wr(i * 4 + c, v > 6 || !(v === v) ? 6 : v < -.5 ? 6 : 0) }
+    const Q = 22, N = Q * 2 + 1, B = new Float32Array((N + 12) * (N + 12) * 3), at = (x, y) => ((Math.max(0, Math.min(h - 1, y)) * w) + (x + w) % w) * 4, M = N + 12; for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) for (let c = 0; c < 3; c++) B[(j * M + i) * 3 + c] = rd(at(X - Q - 6 + i, Y - Q - 6 + j) + c)
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const d = Math.hypot(i - Q, j - Q) / Q; if (d >= 1) continue; const k = Math.min(1, (1 - d) * 2.2), g = 1.2 + 2.6 * k, o = at(X - Q + i, Y - Q + j); for (let c = 0; c < 3; c++) { let a = 0, b = 0; for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) { const q = Math.exp(-(x * x + y * y) / (2 * g * g)); a += q * B[((j + 6 + y) * M + i + 6 + x) * 3 + c]; b += q } wr(o + c, rd(o + c) * (1 - k) + a / b * k) } } t.needsUpdate = true }
   const m = new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, uniforms: { t: { value: t } }, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec3 d;uniform sampler2D t;
 void main(){vec3 v=normalize(d);vec3 H=${lz(HAZE)}*1.05;float y=max(v.y,0.);vec3 c=mix(vec3(.42,.52,.63),vec3(.10,.20,.40),smoothstep(0.,.7,y));${t ? `float a=atan(v.z,v.x)+${rot.toFixed(5)};vec2 uv=vec2(a/6.2831853+.5,asin(clamp(max(v.y,.012),-1.,1.))/3.1415927+.5);vec3 k=textureLod(t,uv,0.).rgb*.62;float l=max(k.r,max(k.g,k.b));c=k/max(1.,l/1.15);` : ''}c=mix(H,c,smoothstep(.0,.16,y));vec3 S=${`vec3(${SUN.toArray().map(v => v.toFixed(4)).join()})`};float g=max(dot(v,S),0.);c+=vec3(1.,.90,.72)*(pow(g,1500.)*5.+pow(g,60.)*.16+pow(g,7.)*.07);if(v.y<0.)c=mix(c,vec3(.30,.31,.31),smoothstep(0.,.22,-v.y));gl_FragColor=vec4(c,1.);}` })
   const es = new T.Scene(); es.add(new T.Mesh(new T.SphereGeometry(900, 64, 40), m)); const rt = new T.WebGLCubeRenderTarget(1024, { type: T.HalfFloatType, generateMipmaps: false }); const tm = r.toneMapping; r.toneMapping = T.NoToneMapping; new T.CubeCamera(1, 2000, rt).update(r, es)
