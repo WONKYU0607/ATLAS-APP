@@ -1,13 +1,13 @@
 // 내 차: 공개 모델(Car Concept, CC BY 4.0, Darmstadt Graphics Group / Eric Chadwick)을 줄여 쓴다. 문 두 짝은 따로 여닫는다
 import * as T from 'three'
 import { loader } from './folk.js'
-import { grime } from './mats.js'
+import { carPaint, tyre, glassLook } from './carlook.js'
 export let hi = null, lo = null; let ready = null
 const NAMES = /^(paint[LR]?|trim[LR]?|glass[LR]?|inside|w2|w3)/
 const parts = (g) => { const o = {}; g.scene.updateMatrixWorld(true); g.scene.traverse(x => { if (!x.isMesh) return; let n = x.name, p = x; while (!NAMES.test(n) && (p = p.parent)) n = p.name; n = n.match(NAMES)?.[1]; const q = x.geometry.clone(), f = (a, k) => { const s = q.attributes[a]; if (!s) return; const d = new Float32Array(s.count * k); for (let i = 0; i < s.count; i++) for (let j = 0; j < k; j++) d[i * k + j] = s.getComponent(i, j); q.setAttribute(a, new T.BufferAttribute(d, k)) }; f('position', 3); f('normal', 3); f('color', 3); for (const a of Object.keys(q.attributes)) if (!['position', 'normal', 'color'].includes(a)) q.deleteAttribute(a); q.applyMatrix4(x.matrixWorld); if (n[0] === 'w') { q.computeBoundingBox(); const c = q.boundingBox.getCenter(new T.Vector3()); q.translate(-c.x, -c.y, -c.z) } o[n] = q }); return o }
 export const loadAutos = () => ready ||= Promise.all([loader.loadAsync('play/car.glb'), loader.loadAsync('play/car_lo.glb')]).then(([a, b]) => { hi = parts(a); lo = parts(b) })
-export const wheelM = new T.MeshStandardMaterial({ vertexColors: true, roughness: .5, metalness: .35 }); const trimM = new T.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: .1, side: T.DoubleSide }), glassM = new T.MeshStandardMaterial({ color: 0x0b0e10, roughness: .04, metalness: .55, envMapIntensity: 1.5, side: T.DoubleSide }), paints = new Map()
-const paint = (c) => { if (!paints.has(c)) paints.set(c, grime(new T.MeshStandardMaterial({ color: c, roughness: .24, metalness: .25, envMapIntensity: 1.15 }), .7)); return paints.get(c) }
+export const wheelM = tyre(new T.MeshStandardMaterial({ vertexColors: true, roughness: .38, metalness: .55 })); const trimM = new T.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: .1, side: T.DoubleSide }), glassM = glassLook(new T.MeshPhysicalMaterial({ color: 0x0b0e0d, roughness: .05, metalness: 0, ior: 1.5, envMapIntensity: 1.3, side: T.DoubleSide, transparent: true, depthWrite: false })), paints = new Map()
+const paint = (c) => { if (!paints.has(c)) paints.set(c, carPaint(new T.MeshPhysicalMaterial({ color: c, roughness: .40, metalness: .36, envMapIntensity: 1.15 }), { ax: [1.49, -1.315], r: .385, hl: 2.3, sill: .2 }, false)); return paints.get(c) }
 const HX = 1.0, HZ = 1.0, SLIM = .87
 export function auto(color) { const root = new T.Group(), body = new T.Group(); root.add(body); root.userData.body = body; const put = (to, g, m, x = 0, z = 0) => { const q = new T.Mesh(g.clone().scale(1, 1, SLIM).translate(-x, 0, -z), m); q.castShadow = m !== glassM; q.receiveShadow = true; to.add(q) }; put(body, hi.paint, paint(color)); put(body, hi.trim, trimM); put(body, hi.glass, glassM); put(body, hi.inside, trimM)
   // 문짝: 앞쪽 경첩을 축으로 돈다 (왼쪽 = -z)

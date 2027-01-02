@@ -1,5 +1,7 @@
 // 지도 조각 → 게임 세계 (건물·도로·물·나무·충돌선). 화면과 무관한 계산만 한다
 import earcut from 'earcut'
+// 벽의 칸 수와 층 수를 소수 자리에 담아 셰이더가 모서리·지붕 끝까지의 거리를 알게 한다
+const EDGE = (n, f) => n > 127 ? 0 : (n * 64 + (f > 63 ? 0 : f)) / 16384
 import { readTile } from './mvt.js'
 import { sampler } from './dem.js'
 export const CELL = 240
@@ -145,9 +147,9 @@ export function buildTile(buf, Z, X, Y, origin, styleId, marks = [], dem = null)
         // 아파트는 긴 쪽에만 베란다 창, 옆면은 벽
         const k = L0 < 2.2 ? 0 : kind === 6 && L0 < mxL * .5 && L0 < 15 ? 0 : kind, n = Math.max(1, Math.round(L0 / (kind === 3 ? 1.7 : kind === 6 ? 4.2 : kind === 7 ? 2.4 : 3.2)))
         const face = (ya, yb, u, v0, v1, s) => { const f = (w, y, uu, vv) => B.v(w[0], y, w[1], nx, 0, nz, uu, vv, wc, s); const cw = (d[0] - a[0]) * nz - (d[1] - a[1]) * nx > 0; const Q = [[a, ya, 0, v0], [d, ya, u, v0], [d, yb, u, v1], [a, yb, 0, v1]]; for (const m of cw ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) f(...Q[m]) }
-        if (fl0 - base > .2) face(base, fl0, 1, 0, 1, seed)
-        if (shop) face(fl0, fl0 + shop, Math.max(1, Math.round(L0 / 4.5)), 0, 1, (L0 < 2.2 ? 0 : 4) * 100 + seed)
-        face(fl0 + shop, h, n, 0, fl, k * 100 + seed)
+        if (fl0 - base > .2) face(base, fl0, 1, 0, 1, seed + EDGE(1, 0))
+        if (shop) face(fl0, fl0 + shop, Math.max(1, Math.round(L0 / 4.5)), 0, 1, (L0 < 2.2 ? 0 : 4) * 100 + seed + EDGE(Math.max(1, Math.round(L0 / 4.5)), 0))
+        face(fl0 + shop, h, n, 0, fl, k * 100 + seed + EDGE(n, fl))
         // 에어컨 실외기
         if (styleId === 'kr' && outer && L0 > 4 && (k === 1 || k === 7 || k === 5) && H0 < 32) { const rx = (d[0] - a[0]) / L0, rz = (d[1] - a[1]) / L0, fh = (H0 - shop) / fl, bw = L0 / n; for (let y = shop ? 0 : 1; y < Math.min(fl, 7); y++) for (let u = 0; u < n; u++) { const R = rnd(a[0] + u * 3.3, a[1] + y * 5.1, 31); if (R < .17) c.ac.push(a[0] + rx * (u + .5) * bw + nx * .2, fl0 + shop + y * fh + .12, a[1] + rz * (u + .5) * bw + nz * .2, nx, nz) } }
         // 간판

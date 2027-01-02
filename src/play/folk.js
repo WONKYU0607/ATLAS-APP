@@ -2,11 +2,13 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
+import { bodyMap, human } from './human.js'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 export const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 const B = 'play/people/', body = {}, clips = {}
-const skin = (m) => { const hair = m.name === 'hair', k = new T.MeshLambertMaterial({ map: m.map, normalMap: hair ? null : m.normalMap, alphaTest: hair ? .4 : 0, side: hair ? T.DoubleSide : T.FrontSide }); if (k.map) k.map.anisotropy = 4; return k }
-const getBody = (k) => body[k] ||= loader.loadAsync(B + k + '.glb').then(g => { const o = g.scene; o.traverse(x => { if (x.isMesh) { x.material = skin(x.material); x.castShadow = x.receiveShadow = true; x.frustumCulled = false } }); o.updateMatrixWorld(true); const b = new T.Box3().setFromObject(o, true), h = b.max.y - b.min.y; o.userData.k = h > 20 ? .01 : 1; return o })
+const skin = (m, mask) => { const hair = m.name === 'hair', k = new T.MeshLambertMaterial({ map: m.map, normalMap: hair ? null : m.normalMap, alphaTest: hair ? .4 : 0, side: hair ? T.DoubleSide : T.FrontSide }); if (k.map) k.map.anisotropy = 4; return human(k, hair ? 'hair' : 'hero', mask) }
+const maskT = (u) => new T.TextureLoader().loadAsync(u).then(t => { t.flipY = false; t.anisotropy = 4; return t })
+const getBody = (k) => body[k] ||= Promise.all([loader.loadAsync(B + k + '.glb'), maskT(B + k + '_head.webp'), maskT(B + k + '_body.webp')]).then(([g, mh, mb]) => { const o = g.scene; o.traverse(x => { if (x.isMesh) { bodyMap(x.geometry, x.skeleton.bones); x.material = skin(x.material, x.material.name === 'head' ? mh : x.material.name === 'body' ? mb : null); x.castShadow = x.receiveShadow = true; x.frustumCulled = false } }); o.updateMatrixWorld(true); const b = new T.Box3().setFromObject(o, true), h = b.max.y - b.min.y; o.userData.k = h > 20 ? .01 : 1; return o })
 export const getClips = (g) => clips[g] ||= loader.loadAsync(B + 'anim_' + g + '.glb').then(a => Object.fromEntries(a.animations.map(c => [c.name, c])))
 export class Person {
   constructor(o, c, v) { this.mesh = new T.Group(); const b = clone(o), sk = []; b.traverse(x => { if (x.isSkinnedMesh) sk.push(x) }); for (const x of sk) if (x !== sk[0]) x.skeleton = sk[0].skeleton; this.sk = sk[0]?.skeleton; b.scale.multiplyScalar(o.userData.k); this.mesh.add(b); this.mx = new T.AnimationMixer(b); this.a = {}; for (const [k, [n, sp]] of Object.entries(v)) { const a = this.a[k] = this.mx.clipAction(c[n]); a.play(); a.setEffectiveWeight(k === 'idle' ? 1 : 0); a.sp = sp } this.w = 0; this.r = 0; this.land = 0; this.t = 0; this.air = 0 }
