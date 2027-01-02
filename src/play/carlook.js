@@ -1,6 +1,7 @@
 // 차 재질: 메탈릭 도장 위 투명 코트, 유리 너머 차 안, 등 안쪽 반사판, 타이어 홈, 달리며 묻은 흙·빗물 자국·돌 튄 자국
 import * as T from 'three'
 import { grainT } from './mats.js'
+import { DEF, LITE } from './gfx.js'
 const f = (v) => v.toFixed(3)
 const VS = (s) => { s.uniforms.gT = grainT; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;varying vec3 vON;varying vec3 vOd;').replace('#include <begin_vertex>', `#include <begin_vertex>
 vO=position;vON=normal;{mat4 W=modelMatrix;
@@ -8,12 +9,12 @@ vO=position;vON=normal;{mat4 W=modelMatrix;
 W=modelMatrix*instanceMatrix;
 #endif
 vOd=((W*vec4(position,1.)).xyz-cameraPosition)*mat3(W);}`) }
-const HD = `uniform sampler2D gT;varying vec3 vO;varying vec3 vON;varying vec3 vOd;float cD;vec2 gu;vec4 g1,g2;
+const HD = `${DEF}uniform sampler2D gT;varying vec3 vO;varying vec3 vON;varying vec3 vOd;float cD;vec2 gu;vec4 g1,g2;
 float h3(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
 vec3 h33(vec3 p){return vec3(h3(p),h3(p+17.3),h3(p+41.9));}`
 // A: {ax 앞바퀴 축, 뒷바퀴 축, r 바퀴, hl 길이 절반, sill 바닥}, mask: 도장·유리·등 구분 그림을 쓰는지
 export function carPaint(m, A, mask) { const old = m.onBeforeCompile, key = m.customProgramCacheKey?.bind(m), P = mask ? 'mq.r' : '1.'
-  m.clearcoat = 1; m.clearcoatRoughness = .04; m.ior = 1.5
+  m.clearcoat = LITE ? 0 : 1; m.clearcoatRoughness = .04; m.ior = 1.5
   m.onBeforeCompile = (s, r) => { old && old.call(m, s, r); VS(s); s.uniforms.cA = { value: new T.Vector4(A.ax[0], A.ax[1], A.r, A.hl) }; s.uniforms.cB = { value: new T.Vector2(A.sill, A.cab ? 1 : 0) }; if (A.cab) { s.uniforms.cC = { value: new T.Vector4(...A.cab) }; s.uniforms.cW = { value: A.hw } }
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec4 cA;uniform vec2 cB;${A.cab ? 'uniform vec4 cC;uniform float cW;' : ''}float dirt,chip;${HD}
 ${A.cab ? `// 유리 너머: 맞은편 창, 좌석, 운전자까지 시선을 따라가 찾는다
@@ -41,7 +42,7 @@ roughnessFactor=clamp(roughnessFactor+dirt*.45+(g2.r-.5)*.12+(g1.g-.5)*.06,.05,.
 // 각도에 따라 색이 살짝 바뀌고, 금속 알갱이가 반짝인다
 vec3 c=diffuseColor.rgb;float l=dot(c,vec3(.3,.6,.1));vec3 sh=c*vec3(.80,.90,1.16);sh*=.72;diffuseColor.rgb=mix(c,sh,pow(1.-nv,1.6)*.6*pm);
 float fk=clamp(1.4-cD/2.6,0.,1.)*pm;if(fk>0.){vec3 q=h33(floor(vO*900.));normal=normalize(normal+(q-.5)*.045*fk);diffuseColor.rgb*=1.+(q.x-.5)*.14*fk;}}
-${A.cab ? `float gls=mq.g*(1.-dirt*.5);if(mq.g>.5){vec3 d=normalize(vOd);float F=.04+.96*pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),5.);vec3 ci=cB.y>.5?cabin(vO,d):vec3(.02);diffuseColor.rgb=vec3(.02)*(1.+3.*dirt);totalEmissiveRadiance+=ci*vec3(.80,.92,.88)*(1.-F)*(1.-dirt*.7)*.62;metalnessFactor=0.;roughnessFactor=.05+dirt*.35;}
+${A.cab ? `float gls=mq.g*(1.-dirt*.5);if(mq.g>.5){vec3 d=normalize(vOd);float F=.04+.96*pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),5.);vec3 ci=cB.y>.5&&cD<${LITE ? '16.' : '60.'}?cabin(vO,d):vec3(.045,.05,.052);diffuseColor.rgb=vec3(.02)*(1.+3.*dirt);totalEmissiveRadiance+=ci*vec3(.80,.92,.88)*(1.-F)*(1.-dirt*.7)*.62;metalnessFactor=0.;roughnessFactor=.05+dirt*.35;}
 // 등: 유리 커버 안쪽에 반사판과 전구가 있다
 if(mq.b>.5){vec3 d=refract(normalize(vOd),normalize(vON),1./1.5);vec3 p=vO+d*(.055/max(.25,abs(dot(d,normalize(vON)))));bool rd=diffuseColor.r>diffuseColor.g*2.2;vec2 q=(abs(vON.x)>.5?p.zy:p.xy);float v=clamp((mq.b-.56)/.43,0.,1.)-.5,nr=vO.y>1.35&&!rd?0.:clamp(1.6-cD/18.,0.,1.);float par=dot(d,vec3(0.,1.,0.))*.35;v=clamp(v+par,-.5,.5);float bw=length(vec2(fract(q.x*10.5)-.5,v*.9)),ed=smoothstep(.5,.40,abs(v));
 float pt=rd?mix(1.,(.40+.35*(.5+.5*sin(v*38.))+.75*smoothstep(.16,.04,abs(v)))*mix(.5,1.,ed),nr):mix(1.,.08+1.9*smoothstep(.27,.14,bw)+.35*smoothstep(.05,.0,abs(bw-.36)),nr);totalEmissiveRadiance*=pt;diffuseColor.rgb*=mix(1.,rd?.7:.14+.6*smoothstep(.27,.14,bw)+.4*smoothstep(.05,.0,abs(bw-.36)),nr);roughnessFactor=.10;}` : ''}

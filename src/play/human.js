@@ -1,6 +1,7 @@
 // 사람 재질: 피부(빛이 스며듦·모공·유분), 눈(각막 반사·홍채 굴절), 머리카락(Kajiya-Kay), 옷감(솜털·주름·바램)을 한 셰이더에서 나눠 계산한다
 import * as T from 'three'
 import { grainT } from './mats.js'
+import { LITE } from './gfx.js'
 const ss = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t) }
 // 꼭짓점마다: x 눈, y 얇은 곳(귀·코끝), z 주름이 지는 관절, w 잘 닳는 곳(무릎·팔꿈치)
 export function bodyMap(g, bones) { if (g.attributes.aH) return g; const P = g.attributes.position, J = g.attributes.skinIndex, W = g.attributes.skinWeight, n = P.count, A = new Float32Array(n * 4), N = bones.map(b => b.name), id = (re) => N.map((s, i) => re.test(s) ? i : -1).filter(i => i >= 0), set = (re) => { const o = new Uint8Array(N.length); for (const i of id(re)) o[i] = 1; return o }, eye = set(/_[LR]Eye$/), head = set(/_(Head|M[A-Z]|[LR](Eye|Mouth|Masseter|Caninus|Outer|Inner|Cheek|Upper))/), nose = set(/MNose/), th = set(/Thigh/), ca = set(/Calf/), ua = set(/UpperArm/), fa = set(/Forearm/), sp = set(/Spine$|Pelvis/), sp2 = set(/Spine[12]/)
@@ -33,7 +34,7 @@ diffuseColor.rgb=clamp(diffuseColor.rgb,vec3(.012),vec3(.80));`)
 {vec3 L=directLight.direction,V=geometryViewDir,N=normal,S=directLight.color,A=reflectedLight.indirectDiffuse/max(diffuseColor.rgb,vec3(.01));float nl=dot(N,L),p=max(nl,0.),nv=clamp(dot(N,V),0.,1.);vec3 H=normalize(L+V);float nh=max(dot(N,H),0.),vhh=max(dot(V,H),0.);vec3 add=vec3(0.);
 if(hQ.y>.02){float so=1.;
 #if defined(USE_SHADOWMAP)&&NUM_DIR_LIGHT_SHADOWS>0
-if(receiveShadow)so=getShadow(directionalShadowMap[0],directionalLightShadow.shadowMapSize,directionalLightShadow.shadowIntensity,directionalLightShadow.shadowBias-.00055,directionalLightShadow.shadowRadius,vDirectionalShadowCoord[0]);
+if(receiveShadow${LITE ? '&&hD<7.' : ''})so=getShadow(directionalShadowMap[0],directionalLightShadow.shadowMapSize,directionalLightShadow.shadowIntensity,directionalLightShadow.shadowBias-.00055,directionalLightShadow.shadowRadius,vDirectionalShadowCoord[0]);
 #endif
 vec3 sun=directionalLight.color*so,w=vec3(.44,.15,.075),d=clamp((nl+w)/(1.+w),0.,1.);d=d*d*(1.+w*.5);
 vec3 sk=diffuseColor.rgb*d*sun/PI;reflectedLight.directDiffuse=mix(reflectedLight.directDiffuse,sk,hQ.y);reflectedLight.indirectDiffuse*=mix(vec3(1.),vec3(1.07,.985,.95),hQ.y);

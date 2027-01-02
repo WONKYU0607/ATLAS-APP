@@ -1,8 +1,9 @@
 import { Crowd, POOL } from './crowd.js'
 import { LIFE, walkOn, fame } from './life.js'
+import { LITE } from './gfx.js'
 import { inRing, segDist } from './gen.js'
 // 보도를 걷는 사람, 관광지 앞에 모인 사람, 바닷가에서 쉬는 사람
-const MAX = 84, R = Math.random, pick = (a) => a[Math.floor(R() * a.length)]
+const FARD = LITE ? 11 : 20, MAX = 84, R = Math.random, pick = (a) => a[Math.floor(R() * a.length)]
 export class Peds {
   constructor(scene, W, TR, style, places = []) { this.W = W; this.TR = TR; this.n = 0; this.L = LIFE[style] || LIFE.us; this.pool = POOL[style] || POOL.us; this.places = places; this.C = new Crowd(scene); this.cx = this.cz = 1e9; this.near = []; this.hot = []; this.sand = []; this.goal = 0; this.ready = 0; this.l = Array.from({ length: MAX }, (_, i) => ({ on: false, x: 1e6, y: 0, z: 0, v0: .95 + (i * 7 % 10) * .06, ry: 0, first: true, i, sc: .965 + (i * 5 % 8) * .010, sp: 0 })) }
   dispose() { this.C.dispose() }
@@ -31,5 +32,5 @@ export class Peds {
       const vx = (p.x - px) / dt, vz = (p.z - pz) / dt, sp = Math.hypot(vx, vz), still = p.spot && p.rest > 0; p.stuck = p.flee <= 0 && sp < .15 && !still ? p.stuck + dt : 0; if (p.stuck > 3) { p.on = false; continue } p.y += (this.W.floor(p.x, p.z, p.y + 1) - p.y) * (1 - Math.exp(-12 * dt)); if (sp > .3) { const t = Math.atan2(vx, vz), da = Math.atan2(Math.sin(t - p.ry), Math.cos(t - p.ry)); p.ry += da * (1 - Math.exp(-7 * dt)) }
       p.sp += (Math.min(5.5, still ? 0 : sp) - p.sp) * (1 - Math.exp(-8 * dt)) } }
   // 화면을 그릴 때: 보이는 사람만 올린다
-  draw(cam, yaw, dt) { const C = this.C, sx = Math.sin(yaw), sz = Math.cos(yaw); C.begin(); for (const p of this.l) { if (!p.on) continue; const x = p.x - cam.x, z = p.z - cam.z, d = Math.hypot(x, z); if (d < 2.3 || d > 12 && (x * sx + z * sz) / d < .25) continue; C.add(p, dt, d > 20) } C.end() }
+  draw(cam, yaw, dt) { const C = this.C, sx = Math.sin(yaw), sz = Math.cos(yaw); C.begin(); for (const p of this.l) { if (!p.on) continue; const x = p.x - cam.x, z = p.z - cam.z, d = Math.hypot(x, z); if (d < 2.3 || d > 12 && (x * sx + z * sz) / d < .25) continue; C.add(p, dt, d > FARD) } C.end() }
 }

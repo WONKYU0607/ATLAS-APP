@@ -1,6 +1,7 @@
 // 지나다니는 사람들: 걷기·뛰기·서 있기 동작을 미리 그림표에 담아 두고, 같은 모델은 한 번에 그린다
 import * as T from 'three'
 import { loader, getClips } from './folk.js'
+import { LITE } from './gfx.js'
 import { bodyMap, human } from './human.js'
 const S = { idle: 24, walk: 32, run: 24 }, ROWS = 80, OFF = { idle: 0, walk: 24, run: 56 }, V = { m: { walk: 1.01, run: 2.88 }, f: { walk: 1.21, run: 2.77 } }, IDLE = 7
 export const POOL = { kr: ['kf1', 'km1', 'kf3', 'km4', 'kf5', 'km2', 'kf4', 'km5', 'kf2', 'km3', 'kf6', 'km6', 'kf7', 'km7'], us: ['uf1', 'um1', 'uf3', 'um4', 'uf2', 'um5', 'uf5', 'um2', 'uf4', 'um3', 'um6', 'um7'], beach: ['bf1', 'bm1', 'bf2', 'um1', 'bm2', 'kf6'] }
@@ -22,7 +23,7 @@ const CAP = 24
 export class Crowd {
   constructor(scene) { this.sc = scene; this.g = new T.Group(); scene.add(this.g); this.k = {}; this.o = new T.Object3D() }
   // 모델 하나를 준비한다 (처음 한 번만 받는다)
-  load(k) { const have = this.k[k]; if (have) return have; const e = this.k[k] = { ok: false }; get(k).then(b => { if (this.dead) return; e.b = b; const mk = () => patch(new T.MeshLambertMaterial({ map: b.map, alphaTest: .4, side: T.DoubleSide }), b.t, 'crowd'), mats = [human(mk(), 'crowd'), mk()], dm = patch(new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }), b.t, 'crowdD'); e.L = b.geo.map((g0, li) => { const g = new T.BufferGeometry(); g.index = g0.index; for (const a of ['position', 'normal', 'uv', 'skinIndex', 'skinWeight', 'aH']) g.setAttribute(a, g0.attributes[a]); const at = new T.InstancedBufferAttribute(new Float32Array(CAP * 3), 3); at.setUsage(T.DynamicDrawUsage); g.setAttribute('aA', at); const m = new T.InstancedMesh(g, mats[li] || mats[1], CAP); m.customDepthMaterial = dm; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; m.visible = false; this.g.add(m); return m }); e.ok = true }, () => { delete this.k[k] }); return e }
+  load(k) { const have = this.k[k]; if (have) return have; const e = this.k[k] = { ok: false }; get(k).then(b => { if (this.dead) return; e.b = b; const mk = () => patch(new T.MeshLambertMaterial({ map: b.map, alphaTest: .4, side: T.DoubleSide }), b.t, 'crowd'), mats = [human(mk(), 'crowd'), mk()], dm = patch(new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }), b.t, 'crowdD'); e.L = b.geo.map((g0, li) => { const g = new T.BufferGeometry(); g.index = g0.index; for (const a of ['position', 'normal', 'uv', 'skinIndex', 'skinWeight', 'aH']) g.setAttribute(a, g0.attributes[a]); const at = new T.InstancedBufferAttribute(new Float32Array(CAP * 3), 3); at.setUsage(T.DynamicDrawUsage); g.setAttribute('aA', at); const m = new T.InstancedMesh(g, mats[li] || mats[1], CAP); m.customDepthMaterial = dm; m.castShadow = !LITE || li === 0; m.receiveShadow = true; m.frustumCulled = false; m.count = 0; m.visible = false; this.g.add(m); return m }); e.ok = true }, () => { delete this.k[k] }); return e }
   ready(k) { return !!this.load(k).ok }
   dispose() { this.dead = true; this.sc.remove(this.g); for (const k in this.k) for (const m of this.k[k].L || []) { m.material.dispose(); m.customDepthMaterial.dispose(); m.dispose() } }
   begin() { for (const k in this.k) for (const m of this.k[k].L || []) m.count = 0 }

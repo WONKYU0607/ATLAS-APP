@@ -12,8 +12,8 @@ void main(){vec2 q0=sn(q);float z=vz(q0);if(z>110.){gl_FragColor=vec4(1.,1.,0.,1
 vec3 a=vp(q0+vec2(px.x,0.),vz(q0+vec2(px.x,0.)))-p,b=p-vp(q0-vec2(px.x,0.),vz(q0-vec2(px.x,0.))),c=vp(q0+vec2(0.,px.y),vz(q0+vec2(0.,px.y)))-p,d=p-vp(q0-vec2(0.,px.y),vz(q0-vec2(0.,px.y)));
 vec3 n=normalize(cross(abs(a.z)<abs(b.z)?a:b,abs(c.z)<abs(d.z)?c:d));
 float R=mix(.9,2.6,smoothstep(8.,70.,z)),sr=min(.22,R/(z*pr.y*2.)),rot=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))*6.2831853,o=0.;
-for(int i=0;i<11;i++){float k=(float(i)+.5)/11.,an=rot+float(i)*2.3999632;vec2 u=sn(q0+vec2(cos(an)*pr.y/pr.x,sin(an))*sr*sqrt(k)*k);if(u.x<0.||u.y<0.||u.x>1.||u.y>1.)continue;vec3 v=vp(u,vz(u))-p;float l=dot(v,v);o+=max(0.,dot(v,n)-.02-z*.0016)/(l+.03)*max(0.,1.-l/(R*R))*R;}
-float ao=pow(clamp(1.-o*.25,0.,1.),1.5);gl_FragColor=vec4(mix(ao,1.,smoothstep(70.,110.,z)),clamp(z/110.,0.,1.),0.,1.);}`
+for(int i=0;i<8;i++){float k=(float(i)+.5)/8.,an=rot+float(i)*2.3999632;vec2 u=sn(q0+vec2(cos(an)*pr.y/pr.x,sin(an))*sr*sqrt(k)*k);if(u.x<0.||u.y<0.||u.x>1.||u.y>1.)continue;vec3 v=vp(u,vz(u))-p;float l=dot(v,v);o+=max(0.,dot(v,n)-.02-z*.0016)/(l+.03)*max(0.,1.-l/(R*R))*R;}
+float ao=pow(clamp(1.-o*.34,0.,1.),1.5);gl_FragColor=vec4(mix(ao,1.,smoothstep(70.,110.,z)),clamp(z/110.,0.,1.),0.,1.);}`
 const AOB = `varying vec2 q;uniform sampler2D t;uniform vec2 d;void main(){vec2 c=texture2D(t,q).rg;float s=c.r,w=1.;for(int i=-3;i<=3;i++){if(i==0)continue;vec2 e=texture2D(t,q+d*float(i)).rg;float k=exp(-float(i*i)*.11)*max(0.,1.-abs(e.g-c.g)/(.0035+c.g*.05));s+=e.r*k;w+=k;}gl_FragColor=vec4(s/w,c.g,0.,1.);}`
 const DOWN = `varying vec2 q;uniform sampler2D t;uniform vec2 d;uniform float first;vec3 S(vec2 o){vec3 c=texture2D(t,q+o*d).rgb;return first>.5?min(c,vec3(14.)):c;}float W(vec3 c){return first>.5?1./(1.+max(c.r,max(c.g,c.b))):1.;}
 void main(){vec3 a=S(vec2(-1.,-1.)),b=S(vec2(1.,-1.)),c=S(vec2(-1.,1.)),e=S(vec2(1.,1.)),f=S(vec2(0.));float A=W(a),B=W(b),C=W(c),E=W(e),F=W(f)*2.;gl_FragColor=vec4((a*A+b*B+c*C+e*E+f*F)/(A+B+C+E+F),1.);}`

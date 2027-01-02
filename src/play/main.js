@@ -1,9 +1,13 @@
 import * as T from 'three'
+import { FULL, LITE, GPU } from './gfx.js'
 import { auto, loadAutos, hi, lo, wheelM } from './autos.js'
 import { Fleet } from './fleet.js'
 import { Flight } from './fly.js'
 import { person } from './folk.js'
 import { newCar, stepCar, carHitCar } from './phys.js'
+import { Perf } from './perf.js'
+import { LIFE } from './life.js'
+import { KINDS } from './fleet.js'
 import { Post } from './post.js'
 import { makeSky, loadMats, hazeC, SUN, U } from './mats.js'
 import { loadDem, DEM_URL } from './dem.js'
@@ -13,15 +17,15 @@ import { World } from './world.js'
 import { Traffic } from './traffic.js'
 import { CITIES, loadCity, photo } from './places.js'
 
-const $ = (i) => document.getElementById(i), TEST = location.hash.startsWith('#test')
+const $ = (i) => document.getElementById(i), TEST = location.hash.startsWith('#test'), TEST_WARM = location.hash === '#testwarm'
 const TILEJSON = 'https://tiles.openfreemap.org/planet'
 let r
-try { r = new T.WebGLRenderer({ antialias: false, stencil: false, depth: false, powerPreference: 'high-performance', preserveDrawingBuffer: TEST }) } catch (e) { $('note').textContent = '이 브라우저에서는 3D 화면을 켤 수 없습니다.'; throw e }
+try { r = new T.WebGLRenderer({ antialias: LITE, stencil: LITE, depth: LITE, powerPreference: 'high-performance', preserveDrawingBuffer: TEST }) } catch (e) { $('note').textContent = '이 브라우저에서는 3D 화면을 켤 수 없습니다.'; throw e }
 r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap; r.shadowMap.autoUpdate = false; r.toneMapping = T.CustomToneMapping; r.toneMappingExposure = 1.3; document.body.prepend(r.domElement)
 const s = new T.Scene(), cam = new T.PerspectiveCamera(55, 1, .3, 16000)
 const sky = { bg: new T.Color(0xaebfcc), env: null }; s.environmentIntensity = .42
-const fog = s.fog = new T.Fog(0xffffff, 200, 760); fog.color.copy(hazeC()); const amb = new T.HemisphereLight(0xbccada, 0xa39a8c, 2.1); s.add(amb); const post = new Post(r)
-const sun = new T.DirectionalLight(0xffecd2, 4.7), SR = 60; sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0005; sun.shadow.normalBias = .06; sun.shadow.radius = 1.8; Object.assign(sun.shadow.camera, { left: -SR, right: SR, bottom: -SR, top: SR, near: 1, far: 520 }); s.add(sun, sun.target)
+const fog = s.fog = new T.Fog(0xffffff, 200, 760); fog.color.copy(hazeC()); const amb = new T.HemisphereLight(0xbccada, 0xa39a8c, 2.1); s.add(amb); const post = FULL ? new Post(r) : null
+const sun = new T.DirectionalLight(0xffecd2, 4.7), SR = LITE ? 50 : 60, SM = LITE ? 1536 : 2048; sun.castShadow = true; sun.shadow.mapSize.set(SM, SM); sun.shadow.bias = -.0005; sun.shadow.normalBias = .06; sun.shadow.radius = 1.8; Object.assign(sun.shadow.camera, { left: -SR, right: SR, bottom: -SR, top: SR, near: 1, far: 520 }); s.add(sun, sun.target)
 
 let mine = null, fleet = null
 // ── 주인공 ──
@@ -34,7 +38,7 @@ const whoUI = () => $('who').replaceChildren(...Object.keys(WHO).map(k => { cons
 async function choose(k) { if (k === who) return; who = k; try { localStorage.setItem('atlasPlayWho', k) } catch { /* 이번에만 적용 */ } whoUI(); if (!ready_) return; try { await ready_; const h = await person(WHO[k].id, true); if (who !== k) { h.dispose(); return } h.mesh.visible = H.mesh.visible; h.mesh.position.copy(H.mesh.position); h.mesh.rotation.y = H.mesh.rotation.y; s.remove(H.mesh); H.dispose(); H = h; s.add(H.mesh); H.move(.02, { v: 0 }) } catch { $('note').textContent = '캐릭터를 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요' } }
 let H = null, ready_ = null, bad = false; const animate = (h, dt, o) => { h.ad = Math.min(.2, (h.ad || 0) + dt); h.o = o }
 // 벽·길 사진, 하늘, 차, 사람을 한 번만 받는다
-const assets = () => ready_ ||= Promise.all([loadMats(), makeSky(r), loadAutos(), person(WHO[who].id, true)]).then(([, k, , h]) => { Object.assign(sky, k); s.background = sky.bg; s.environment = sky.env; sky.probe.intensity = 1.3; amb.intensity = .75; s.add(sky.probe); sf?.env(sky.env); H = h; H.mesh.visible = false; mine = auto(0x7c1210); fleet = new Fleet(s, hi.w3, lo.w3, wheelM); mine.visible = false; s.add(H.mesh, mine) })
+const assets = () => ready_ ||= Promise.all([loadMats(), makeSky(r), loadAutos(), person(WHO[who].id, true)]).then(([, k, , h]) => { Object.assign(sky, k); s.background = sky.bg; s.environment = sky.env; sky.probe.intensity = 1.3 + s.environmentIntensity; amb.intensity = .75; s.add(sky.probe); sf?.env(sky.env, sky.probe); H = h; H.mesh.visible = false; mine = auto(0x7c1210); fleet = new Fleet(s, hi.w3, lo.w3, wheelM); mine.visible = false; s.add(H.mesh, mine) })
 const P = { x: 0, y: 0, z: 0, vx: 0, vz: 0, vy: 0, ry: Math.PI, ground: true, turn: 0, acc: 0, mode: 'off', t: 0, coy: 0, wet: 0 }
 const me = newCar(0, 0, 0); me.car = 1; me.dr = [0, 0]; me.dt = [0, 0] // dr: 문이 열린 정도, dt: 목표
 const SINK = 1.28 // 물에서는 어깨까지 잠긴다
@@ -42,9 +46,9 @@ const C = { yaw: Math.PI, pitch: .16, dist: 5.2, d: 5.2, idle: 9, fov: 55, p: ne
 let wn = 0, peds = null, W = null, TR = null, tileUrl = '', city = null, places = [], target = null, clock = 0, state = 'menu', mcars = []
 
 // ── 입력 ──
-const Ky = {}, on = (c) => !!Ky[c], MV = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyF', 'KeyR', 'KeyM']); let jumpB = 0, drag = false
+const Ky = {}, on = (c) => !!Ky[c], MV = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyF', 'KeyR', 'KeyM', 'KeyP']); let jumpB = 0, drag = false
 const cv = r.domElement
-addEventListener('keydown', e => { if (!MV.has(e.code) || e.ctrlKey || e.metaKey || e.target.tagName === 'INPUT') return; if (e.code === 'KeyM') { if (!e.repeat && (state === 'play' || state === 'menu' && city)) menu(state === 'play'); return } if (state !== 'play') return; e.preventDefault(); if (e.repeat) return; Ky[e.code] = 1; if (e.code === 'Space') jumpB = .14; if (e.code === 'KeyF') useCar(); if (e.code === 'KeyR') rescue() })
+addEventListener('keydown', e => { if (!MV.has(e.code) || e.ctrlKey || e.metaKey || e.target.tagName === 'INPUT') return; if (e.code === 'KeyP') { if (!e.repeat) perf.flip(); return } if (e.code === 'KeyM') { if (!e.repeat && (state === 'play' || state === 'menu' && city)) menu(state === 'play'); return } if (state !== 'play') return; e.preventDefault(); if (e.repeat) return; Ky[e.code] = 1; if (e.code === 'Space') jumpB = .14; if (e.code === 'KeyF') useCar(); if (e.code === 'KeyR') rescue() })
 addEventListener('keyup', e => { delete Ky[e.code] }); const clr = () => { for (const k in Ky) delete Ky[k]; drag = false }; addEventListener('blur', clr); document.addEventListener('visibilitychange', clr)
 const lock = () => { try { cv.requestPointerLock?.()?.catch?.(() => {}) } catch { /* 마우스 고정이 막힌 브라우저에서는 끌어서 돌린다 */ } }
 cv.addEventListener('pointerdown', e => { if (state !== 'play') return; drag = true; lock(); try { cv.setPointerCapture(e.pointerId) } catch { /* 없음 */ } }); addEventListener('pointerup', () => { drag = false })
@@ -73,19 +77,23 @@ async function go(c, p, list) { const id = ++trip, far = !!city && c !== city; $
   const [tx, tz] = W.pr.fwd(p.lat, p.lng); W.update(tx, tz); W.setMarks(); H.mesh.visible = mine.visible = false; P.mode = 'off'; mode3 = far ? 'fly' : 'load'; if (!far) { r.setRenderTarget(null); r.clear() }
   if (!far) { $('load').hidden = false; $('loadT').textContent = `${p.name} 주변을 그리는 중입니다` }
   const t0 = performance.now(), min = far && !TEST ? 6500 : 0; let sp = null
-  while (true) { if (id !== trip) return; W.update(tx, tz, 4); const el = performance.now() - t0; $('bar').style.width = Math.min(100, el / 65) + '%'; if (W.ready(tx, tz) && el >= min) break; if (W.err && el > 20000) return fail(id, c, p, list); await delay(16) }
+  let wm = false; prep(c, id).then(() => { wm = true }, () => { wm = true }); while (true) { if (id !== trip) return; W.update(tx, tz, 4); const el = performance.now() - t0; $('bar').style.width = Math.min(100, el / 65) + '%'; if (W.ready(tx, tz) && el >= min && (wm || el > 25000)) break; if (W.err && el > 20000) return fail(id, c, p, list); await delay(16) }
   sp = W.spot(tx, tz, false); if (!sp) { const o = W.inside(tx, tz) ? null : { x: tx, z: tz }; sp = o || { x: tx, z: tz }; sp.y = W.H(sp.x, sp.z); W.push(sp, .5, sp.y) }
   const cs = W.spot(sp.x, sp.z, true)
   Object.assign(P, { x: sp.x, z: sp.z, y: sp.y, vx: 0, vz: 0, vy: 0, ground: true, mode: 'walk', ry: Math.atan2(tx - sp.x, tz - sp.z) }); Object.assign(me, newCar(0, 0, 0), { car: 1, off: !cs }); if (cs) { me.x = cs.x; me.z = cs.z; me.h = cs.h; me.y = cs.y } else { me.x = 1e6 }
   for (const k of mcars) { k.first = true; k.on = false; k.e = null; k.cool = 0 }
   { let by = P.ry, bs = -1; for (let i = 0; i < 24; i++) { const y = P.ry + i * Math.PI / 12, o = { x: P.x, y: P.y + 1.6, z: P.z }, k = 60 * W.ray(o, { x: P.x + Math.sin(y) * 60, y: P.y + 1.6, z: P.z + Math.cos(y) * 60 }), v = Math.min(45, k) + Math.cos(y - P.ry) * 14 + 7 * W.ray(o, { x: P.x - Math.sin(y) * 6, y: P.y + 2, z: P.z - Math.cos(y) * 6 }); if (v > bs) { bs = v; by = y } } P.ry = by }
-  C.yaw = P.ry; C.pitch = .12; C.idle = 9; C.d = C.dist; C.f.set(P.x, P.y + 1.5, P.z); C.fall = TEST ? 0 : 1; C.sx = .38; mode3 = 'city'; H.mesh.visible = true; mine.visible = !!cs; for (let i = 0; i < 30; i++) TR.step(1 / 30, P, [Math.sin(C.yaw), Math.cos(C.yaw)], [me]); step(1 / 90)
+  C.yaw = P.ry; C.pitch = .12; C.idle = 9; C.d = C.dist; C.f.set(P.x, P.y + 1.5, P.z); C.fall = TEST ? 0 : 1; C.sx = .38; mode3 = 'city'; H.mesh.visible = true; mine.visible = !!cs; for (let i = 0; i < 30; i++) TR.step(1 / 30, P, [Math.sin(C.yaw), Math.cos(C.yaw)], [me]); step(1 / 90); await settle(); if (id !== trip) return; ema = 16; chk = -4000
   $('load').hidden = true; $('fly').hidden = true; $('fade').dataset.on = ''; $('hud').hidden = false; $('where').textContent = `${c.name}  ${p.name}`; state = 'play'; pins(); card(p); window.ready = (window.ready || 0) + 1 }
+// 도착 전에 그 도시의 차와 사람 모형을 모두 만들어 둔다
+async function prep(c, id) { const L = LIFE[c.style] || LIFE.us, K = new Set(['sedan']); for (let i = 0; i < 40; i++) { const k = L.kind(i / 40); K.add(k === 'taxi' ? 'sedan' : k) } for (const k of K) { if (id !== trip || !KINDS.includes(k)) continue; fleet.kind(k); await delay(30) } const pool = POOL[c.style] || POOL.us; for (let i = 0; i < 160 && id === trip; i++) { if (pool.filter(k => peds.C.ready(k)).length >= 5) break; await delay(60) } }
+// 재질을 미리 컴파일하고 한 점짜리 화면에 모두 한 번 그려, 돌아다니는 중에 멈추지 않게 한다
+async function settle() { if (TEST && !TEST_WARM) return; const keep = state, m = mode3; state = 'wait'; mode3 = city && $('fly').hidden === false ? 'fly' : 'hold'; r.setRenderTarget(post ? post.main : null); try { await Promise.race([r.compileAsync(s, cam), delay(12000)]) } catch { /* 처음 그릴 때 만든다 */ } const im = []; s.traverse(o => { if (o.isInstancedMesh && o.count === 0 && o !== spots) { o.count = 1; im.push([o, o.visible, o.frustumCulled]); o.visible = true } if (o.material?.map) r.initTexture(o.material.map) }); r.shadowMap.needsUpdate = true; r.setRenderTarget(post ? post.main : null); r.setScissorTest(true); r.setScissor(0, 0, 1, 1); cam.position.copy(C.p); cam.updateMatrixWorld(); r.render(s, cam); r.setScissorTest(false); for (const [o, v] of im) { o.count = 0; o.visible = v } state = keep; mode3 = m }
 function fail(id, c, p, list) { if (id !== trip) return; $('fade').dataset.on = ''; $('load').hidden = false; $('fly').hidden = true; $('loadT').textContent = '지도를 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요'; const b = $('again'); b.hidden = false; b.onclick = () => { if (bad) return location.reload(); b.hidden = true; $('load').hidden = true; if (W) { W.dispose(); W = null } city = null; go(c, p, list) } }
 
 // ── 비행 장면 ──
 let mode3 = 'load', flyT = 0, sf = null
-function sceneFly() { if (!sf) { sf = new Flight(r); sf.size(innerWidth, innerHeight); if (sky.env) sf.env(sky.env) } }
+function sceneFly() { if (!sf) { sf = new Flight(r); sf.size(innerWidth, innerHeight); if (sky.env) sf.env(sky.env, sky.probe) } }
 function flight(a, b) { sceneFly(); flyT = 0; $('fly').hidden = false; $('from').textContent = a.name; $('to').textContent = b.name }
 
 // ── 차 타기 ──
@@ -127,16 +135,16 @@ function step(dt, adt = dt) { clock += dt; if ((wn = (wn + 1) % 8) === 0) { P.in
   if (C.fall > 0) C.fall = Math.max(0, C.fall - dt / 2.8) }
 
 const V = new T.Vector3(); let fno = 0
-function draw() { if (mode3 === 'fly') { sf.draw(flyT, !city, innerWidth > 800, post.main); post.finish(sf.c, false); return }
+function draw() { if (mode3 === 'fly') { sf.draw(flyT, !city, innerWidth > 800, post ? post.main : null); post?.finish(sf.c, false); return }
   if (mode3 !== 'city') { r.setClearColor(0xbfd6e6); return }
   if (H.ad && H.mesh.visible) { H.move(H.ad, H.o); H.sit(P.sit || 0); H.ad = 0 } fno++; { const t = clock; peds?.draw(C.p, C.yaw, Math.max(0, Math.min(.1, t - (draw.t ?? t)))); draw.t = t } H.mesh.position.set(P.x, P.y - SINK * P.wet - .62 * (P.sit || 0), P.z); H.mesh.rotation.y = P.ry; const B = mine.userData.body; mine.position.set(me.x, 0, me.z); mine.rotation.y = me.h; B.position.y = me.y - .62 * me.wet; B.rotation.set(me.ro, 0, me.pi); for (const w of mine.userData.wheels) { w.p.position.y = W.floor(me.x + Math.cos(me.h) * w.x + Math.sin(me.h) * w.z, me.z - Math.sin(me.h) * w.x + Math.cos(me.h) * w.z, me.y + .9) + w.r - .62 * me.wet; w.p.rotation.y = w.x > 0 ? -me.st : 0; w.p.children[0].rotation.z = -me.spin }
   cam.position.copy(C.p); if (C.sh > .01) { cam.position.y += Math.sin(clock * 55) * C.sh * .12; cam.position.x += Math.sin(clock * 47) * C.sh * .08 } const c = Math.cos(C.pitch), dx = Math.sin(C.yaw) * c, dz = Math.cos(C.yaw) * c; V.set(cam.position.x + dx, cam.position.y - Math.sin(C.pitch) + .04, cam.position.z + dz)
-  if (C.fall > 0) { const k = C.fall * C.fall * (3 - 2 * C.fall), h = 260 * k * k; cam.position.y += h; cam.position.x -= Math.sin(C.yaw) * 90 * k; cam.position.z -= Math.cos(C.yaw) * 90 * k; V.x += (P.x - V.x) * Math.min(1, k * 6); V.y += (P.y + 1.2 - V.y) * Math.min(1, k * 6); V.z += (P.z - V.z) * Math.min(1, k * 6); if (k > .02) { const q = V.clone().sub(cam.position).normalize(); V.copy(cam.position).add(q) } }
+  if (C.fall > 0) { const k = C.fall * C.fall * (3 - 2 * C.fall), h = 260 * k * k; cam.position.y += h; cam.position.x -= Math.sin(C.yaw) * 90 * k; cam.position.z -= Math.cos(C.yaw) * 90 * k; V.x += (P.x - V.x) * Math.min(1, k * 6); V.y += (P.y + 1.2 - V.y) * Math.min(1, k * 6); V.z += (P.z - V.z) * Math.min(1, k * 6); if (k > .02) { V.sub(cam.position).normalize().add(cam.position) } }
   cam.fov = C.fov; cam.updateProjectionMatrix(); cam.lookAt(V); fog.near = W.R * .34 + C.fall * 200; fog.far = W.R * 1.16 + C.fall * 500
   mine.userData.doors.forEach((d, i) => { const k = me.dr[i]; d.rotation.y = (i ? 1 : -1) * 1.08 * k * k * (3 - 2 * k) })
   const vx = Math.sin(C.yaw), vz = Math.cos(C.yaw), cx = cam.position.x, cz = cam.position.z; fleet.begin(); for (const t of mcars) { if (!t.on || !t.kind) continue; const ax = t.x - cx, az = t.z - cz, cd = Math.hypot(ax, az); t.seen = cd > (t.hl || 2.4) + .5 || cam.position.y > (t.y || 0) + 4; if (!t.seen || cd > 24 && (ax * vx + az * vz) / cd < .2) continue; fleet.add(t.kind, t.col, t.x, t.y || 0, t.z, t.h, t.pt || 0, t.roll || 0, t.sc, cd < 22, t.taxi) } fleet.end()
   spots.count = 0; if (mine.visible && me.wet < .3) spot(me.x, me.y, me.z, me.h, 5.1, 2.5, me.pi); for (const t of mcars) if (t.on && t.seen && Math.hypot(t.x - cx, t.z - cz) < 90) spot(t.x, t.y || 0, t.z, t.h, (t.hl || 2.4) * 2.08, t.long ? 3.1 : 2.4, t.pt || 0); for (const p of peds.l) if (p.on && p.d < 40) spot(p.x, p.y, p.z, 0, .8, .8); if (H.mesh.visible && P.wet < .3) spot(P.x, W.floor(P.x, P.z, P.y + .3), P.z, 0, .8, .8); spots.instanceMatrix.needsUpdate = true
-  const q = Math.round((P.x + Math.sin(C.yaw) * SR * .5) / 2) * 2, z = Math.round((P.z + Math.cos(C.yaw) * SR * .5) / 2) * 2; const sy = Math.round(P.y); U.uT.value = clock; sun.target.position.set(q, sy, z); sun.position.set(q + SUN.x * 300, sy + SUN.y * 300, z + SUN.z * 300); r.shadowMap.needsUpdate = TEST || ema < 21 || fno % 2 === 1; r.setRenderTarget(post.main); r.render(s, cam); info.calls = r.info.render.calls; info.triangles = r.info.render.triangles; post.finish(cam, true) }
+  const q = Math.round((P.x + Math.sin(C.yaw) * SR * .5) / 2) * 2, z = Math.round((P.z + Math.cos(C.yaw) * SR * .5) / 2) * 2; const sy = Math.round(P.y); U.uT.value = clock; sun.target.position.set(q, sy, z); sun.position.set(q + SUN.x * 300, sy + SUN.y * 300, z + SUN.z * 300); r.shadowMap.needsUpdate = fno % shEvery === 0; r.setRenderTarget(post ? post.main : null); r.render(s, cam); info.calls = r.info.render.calls; info.triangles = r.info.render.triangles; post?.finish(cam, true) }
 const info = {}
 
 // ── 표지·카드·작은 지도 ──
@@ -149,15 +157,20 @@ const mm = $('map'), g2 = mm.getContext('2d'); function minimap() { const S = mm
   const dot = (x, z, c, q) => { g2.fillStyle = c; g2.beginPath(); g2.arc(x, z, q, 0, 7); g2.fill() }; for (const p of places) if (Math.abs(p.x - P.x) < R && Math.abs(p.z - P.z) < R) dot(p.x, p.z, '#d94f43', 9); if (!me.off && P.mode !== 'drive') dot(me.x, me.z, '#2f8f86', 8); g2.translate(P.x, P.z); g2.rotate(Math.PI - (P.mode === 'drive' ? Math.atan2(Math.cos(me.h), -Math.sin(me.h)) : P.ry)); g2.fillStyle = '#1d3f8f'; g2.strokeStyle = '#fff'; g2.lineWidth = 3; g2.beginPath(); g2.moveTo(0, -15); g2.lineTo(10, 11); g2.lineTo(0, 5); g2.lineTo(-10, 11); g2.closePath(); g2.fill(); g2.stroke() }
 let mt = 0; function hud() { const d = P.mode === 'drive'; $('spd').hidden = !d; if (d) $('kmh').textContent = Math.round(Math.abs(me.f) * 3.6); $('pr').hidden = !(P.mode === 'walk' && nearCar()); $('hw').hidden = d; $('hd').hidden = !d; labels(); if (clock > mt + .12 || clock < mt) { mt = clock; minimap() } }
 
-let ratio = Math.min(devicePixelRatio || 1, 1), ema = 16, chk = 0, fr = 0, ft = 0
-const size = () => { r.setPixelRatio(ratio); r.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / Math.max(1, innerHeight); sf?.size(innerWidth, innerHeight); { const d = r.getDrawingBufferSize(new T.Vector2()); post.size(d.x, d.y) } }; addEventListener('resize', size); size()
-let last = 0; const DT = 1 / 90
-function loop(t) { requestAnimationFrame(loop); const ms = Math.min(250, t - last || 16); last = t; ema += (ms - ema) * .06; chk += ms; fr++; ft += ms; if (ft > 600) { $('fps').textContent = Math.round(fr * 1000 / ft) + ' fps'; fr = ft = 0 }
+// 해상도는 처음에 정한 뒤 낮추지 않는다. 내장 그래픽은 화면 배율을 그릴 수 있는 만큼만 따르되 1 아래로는 가지 않는다
+const wantR = () => { const d = Math.min(devicePixelRatio || 1, 2); return LITE ? Math.max(1, Math.min(d, Math.sqrt(1.3e6 / (innerWidth * innerHeight)))) : d }
+const perf = new Perf(r, $('fps')), dbs = new T.Vector2()
+let ratio = wantR(), ema = 16, chk = 0
+const size = () => { ratio = wantR(); r.setPixelRatio(ratio); r.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / Math.max(1, innerHeight); sf?.size(innerWidth, innerHeight); { const d = r.getDrawingBufferSize(dbs); post?.size(d.x, d.y) } }; addEventListener('resize', size); size()
+let last = 0, shEvery = 1; const DT = 1 / 75
+// 느릴 때 덜어 내는 순서: 후처리 → 그림자 갱신 간격 → 먼 거리. 해상도는 건드리지 않는다. 재질을 다시 만드는 일(그림자 끄기)은 화면이 멈추므로 하지 않는다
+const ease = () => { if (post && post.level > 0 && ema > 20) post.level--; else if (ema <= 21) return; else if (shEvery < 2) shEvery = 2; else if (W.R > 420) W.R -= 110; else if (ema > 28 && shEvery < 3) shEvery = 3; }
+function loop(t) { requestAnimationFrame(loop); const ms = Math.min(250, t - last || 16); last = t; ema += (ms - ema) * .06; chk += ms; perf.tick(ms, s, info, dbs.x, dbs.y, post ? post.level : '', [U.gA.value, U.gN.value, U.wA.value, U.wN.value, U.tI.value, sky.bg, sky.env]); perf.begin()
   if (mode3 === 'fly') flyT += ms / 1000
-  if (state === 'play') { if (chk > 2200) { chk = 0; if (ema > 20 && post.level > 0) post.level--; else if (ema > 27) { if (ratio > .6) { ratio = Math.max(.6, ratio - .15); size() } else if (W.R > 420) W.R -= 110; else if (sun.castShadow && ema > 38) sun.castShadow = false } } { // 화면 한 장마다 지난 시간만큼 정확히 움직인다 (고정 간격이면 한 장에 한 번, 두 번 섞여 움직여 버벅여 보인다)
+  if (state === 'play') { if (chk > 2500) { chk = 0; ease() } { // 화면 한 장마다 지난 시간만큼 정확히 움직인다 (고정 간격이면 한 장에 한 번, 두 번 섞여 움직여 버벅여 보인다)
     const q = Math.min(.1, ms / 1000), n = Math.max(1, Math.round(q / DT)); for (let i = 0; i < n; i++) step(q / n, i ? 0 : q) } { const q = P.mode === 'drive' ? me : P; W.update(P.x, P.z, 3, P.x + q.vx * 9, P.z + q.vz * 9) } hud() }
-  if (mode3 === 'fly' || mode3 === 'city' && W) draw() }
+  if (mode3 === 'fly' || mode3 === 'city' && W) draw(); perf.end() }
 // 지구본에서 바로 들어올 때: play.html#go=도시,위도,경도,이름
 const jump = decodeURIComponent(location.hash).match(/^#go=([^,]+),([-\d.]+),([-\d.]+),(.+)$/)
 sceneFly(); mode3 = 'fly'; tab(pick); assets().catch(() => { bad = true }); if (jump) { const c = CITIES.find(k => k.name === jump[1]); if (c) loadCity(c).catch(() => []).then(l => { const p = l.find(q => Math.abs(q.lat - jump[2]) < 1e-4 && Math.abs(q.lng - jump[3]) < 1e-4) || { id: 'start', rank: 1, name: jump[4], lat: +jump[2], lng: +jump[3] }; go(c, p, l.length ? l : [p]) }) }
-if (TEST) window.G = { get fleet() { return fleet }, get W() { return W }, get TR() { return TR }, get state() { return state }, P, me, C, K: Ky, get mcars() { return mcars }, get peds() { return peds }, city, flight, step, draw, hud, go, useCar, rescue, r, post, info, CITIES, fly: (t) => { mode3 = 'fly'; flyT = t }, flyAs: (t) => { mode3 = 'fly'; flyT = t; city = CITIES[0] }, sun }; else requestAnimationFrame(loop)
+if (TEST) window.G = { get fleet() { return fleet }, get W() { return W }, get TR() { return TR }, get state() { return state }, P, me, C, K: Ky, get mcars() { return mcars }, get peds() { return peds }, city, flight, step, draw, hud, go, useCar, rescue, r, post, info, GPU, get sky() { return sky }, get ratio() { return ratio }, CITIES, fly: (t) => { mode3 = 'fly'; flyT = t }, flyAs: (t) => { mode3 = 'fly'; flyT = t; city = CITIES[0] }, sun }; else requestAnimationFrame(loop)
